@@ -2199,6 +2199,7 @@ async function cloudRefreshData() {
       cloudReady = false;
       if (cloudSyncTimer) { clearInterval(cloudSyncTimer); cloudSyncTimer = null; }
       document.getElementById('cloudAccountControl')?.remove();
+      document.getElementById('cloudAddUserControl')?.remove();
       showCloudAuth('login', error.message);
     }
   }
@@ -2228,6 +2229,7 @@ function load() {
   return Promise.resolve(true);
 }
 function showCloudAuth(mode, message) {
+  document.getElementById('cloudAddUserControl')?.remove();
   let gate = document.getElementById('cloudAuthGate');
   if (!gate) {
     gate = document.createElement('div');
@@ -2304,6 +2306,7 @@ function installCloudAccountControl() {
       cloudUser = null;
       cloudReady = false;
       document.getElementById('cloudAccountControl')?.remove();
+      document.getElementById('cloudAddUserControl')?.remove();
       showCloudAuth('login');
     } catch (error) { showToast('⚠️ ' + error.message); }
   });
