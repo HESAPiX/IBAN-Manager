@@ -22,7 +22,7 @@
 'use strict';
 
 /* ── Versiyon — her deployment'ta artır ── */
-const CACHE_VERSION = 'v3.0.0';
+const CACHE_VERSION = 'v3.1.0';
 const CACHE_NAME    = `iban-pro-${CACHE_VERSION}`;
 const OFFLINE_URL   = './index.html';
 
@@ -125,6 +125,12 @@ self.addEventListener('fetch', event => {
 
   /* GET dışındaki istekleri pas geç (POST vb.) */
   if (req.method !== 'GET') return;
+
+  /* Authenticated API responses are private and must never enter the PWA cache. */
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(fetch(req, { cache: 'no-store' }));
+    return;
+  }
 
   /* chrome-extension vb. protokolleri atla */
   if (!url.protocol.startsWith('http')) return;

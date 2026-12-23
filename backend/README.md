@@ -9,7 +9,7 @@ Bu servis, PostgreSQL'i uygulama sahibinin kendi bilgisayarında çalıştırmak
 - Uzak cihaz erişimi için sabit alan adı ve HTTPS tüneli / güvenli ağ geçidi
 
 ## İlk kurulum
-1. `backend` klasöründe `.env.example` dosyasını `.env` olarak kopyalayın.
+1. `backend` klasöründe PowerShell açın ve `./scripts/start-local.ps1` komutunu çalıştırın. Betik `.env` dosyasını güvenli anahtarlarla oluşturur, PostgreSQL'i başlatır, migration'ı uygular ve sunucuyu açar.
 2. Güçlü ve birbirinden farklı üç sır üretin:
    - `SESSION_SECRET`: en az 32 rastgele karakter.
    - `IBAN_ENCRYPTION_KEY`: 32 baytlık base64 anahtar.
@@ -56,3 +56,9 @@ Sunucu varsayılan olarak ağ arayüzlerinde dinler (`HOST=0.0.0.0`). Windows G�
 İlk açılışta yönetici oluşturma ekranı gelir. `.env` içindeki `INITIAL_SETUP_KEY` değerini kullanın. Yönetici hesabı oluşturulduktan sonra bu anahtarı değiştirin veya kaldırın. Sonraki girişlerde e-posta ve parola kullanılır.
 
 Eski tarayıcı sürümündeki kayıtlar yeni sunucuya otomatik taşınmaz. Eski uygulamadan JSON yedeği alın; yeni sunucuya giriş yaptıktan sonra Ayarlar > İçe Aktar ile aktarın. Aktarım sırasında eski IBAN ve kişi kimlikleri yeni sunucu kimliklerine eşlenir.
+
+
+### Önemli veri güvenliği
+- API yanıtları Service Worker tarafından önbelleğe alınmaz; IBAN verileri PWA cache'ine yazılmaz.
+- Tarayıcıda yalnızca görünüm tercihleri tutulur; IBAN ve kişi kayıtları sunucu API'sinden yüklenir.
+- Ortak işlem geçmişini yalnızca yönetici silebilir.

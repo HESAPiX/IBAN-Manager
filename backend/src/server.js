@@ -3,7 +3,6 @@ import crypto from "node:crypto";
 import path from "node:path";
 import express from "express";
 import helmet from "helmet";
-import cors from "cors";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import rateLimit from "express-rate-limit";
@@ -26,14 +25,6 @@ if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.disable("x-powered-by");
 app.use(helmet({ crossOriginResourcePolicy: { policy: "same-site" } }));
-app.use(cors({
-  origin: (origin, callback) => {
-    const allowed = (process.env.APP_ORIGIN || "").split(",").map(v => v.trim()).filter(Boolean);
-    if (!origin || allowed.includes(origin)) return callback(null, true);
-    return callback(new Error("Bu origin için erişim izni yok."));
-  },
-  credentials: true,
-}));
 app.use(express.json({ limit: "256kb" }));
 app.use(session({
   store: new PgSession({ pool, tableName: "user_sessions", createTableIfMissing: true }),
@@ -272,6 +263,7 @@ app.put("/api/accounts/:id", requireAuth, async (req, res, next) => {
 });
 app.delete("/api/accounts/:id", requireAuth, async (req, res, next) => {
   try {
+    await pool.query("UPDATE contacts SET bank_ids=array_remove(bank_ids,$1), updated_at=NOW() WHERE $1=ANY(bank_ids)", [req.params.id]);
     const result = await pool.query("DELETE FROM bank_accounts WHERE id=$1", [req.params.id]);
     if (!result.rowCount) return res.status(404).json({ error: "IBAN kaydı bulunamadı." });
     await audit(req, "delete", "bank_account", req.params.id);
@@ -360,7 +352,7 @@ app.use(express.static(WEB_ROOT, {
   },
 }));
 
-app.delete("/api/history", requireAuth, async (req, res, next) => {
+app.delete("/api/history", requireAuth, requireAdmin, async (req, res, next) => {
   try {
     await pool.query("DELETE FROM activity_history");
     await audit(req, "delete", "activity_history", null);
