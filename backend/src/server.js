@@ -11,7 +11,7 @@ import nodemailer from "nodemailer";
 import { z } from "zod";
 import { pool } from "./db.js";
 import { encrypt, decrypt, normalizeIban, maskIban } from "./crypto.js";
-import { requireAuth, requireAdmin, verifyPassword } from "./auth.js";
+import { requireAuth, verifyPassword } from "./auth.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
@@ -98,6 +98,16 @@ function accountDto(row) {
   };
 }
 
+async function ensureOwnedBankIds(bankIds, userId) {
+  if (!bankIds.length) return true;
+  const ids = [...new Set(bankIds)];
+  const { rows } = await pool.query(
+    "SELECT id FROM bank_accounts WHERE id = ANY($1::uuid[]) AND owner_user_id = $2",
+    [ids, userId],
+  );
+  return rows.length === ids.length;
+}
+
 function contactDto(row) {
   return {
     id:row.id, name:row.name, phone:row.phone, email:row.email,
@@ -122,6 +132,10 @@ app.get("/api/health", async (_req, res) => {
   }
 });
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[char]);
+}
+
 async function sendVerificationEmail(email, firstName, code) {
   const required = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"];
   const missing = required.filter(key => !process.env[key]);
@@ -138,7 +152,7 @@ async function sendVerificationEmail(email, firstName, code) {
     to: email,
     subject: "IBAN Manager iX e-posta doğrulama kodu",
     text: `Merhaba ${firstName}, IBAN Manager iX hesabınızı doğrulamak için kodunuz: ${code}. Bu kod 10 dakika geçerlidir. Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.`,
-    html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#202124"><h2>IBAN Manager iX</h2><p>Merhaba ${firstName.replace(/[<>]/g, "")}, e-posta adresinizi doğrulamak için aşağıdaki kodu kullanın:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f3f5f8;border-radius:12px;text-align:center">${code}</div><p>Bu kod 10 dakika geçerlidir.</p><small>Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.</small></div>`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#202124"><h2>IBAN Manager iX</h2><p>Merhaba ${escapeHtml(firstName)}, e-posta adresinizi doğrulamak için aşağıdaki kodu kullanın:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f3f5f8;border-radius:12px;text-align:center">${code}</div><p>Bu kod 10 dakika geçerlidir.</p><small>Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.</small></div>`,
   });
 }
 
@@ -146,10 +160,6 @@ app.post("/api/auth/register", loginLimiter, async (req, res, next) => {
   try {
     const body = registerSchema.parse(req.body);
     const email = body.email.trim().toLowerCase();
-    const ownerEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
-    if (!ownerEmail || email !== ownerEmail) {
-      return res.status(403).json({ error: "Şimdilik yalnızca ilk yönetici e-posta adresiyle kayıt oluşturulabilir." });
-    }
     const { rows: existing } = await pool.query("SELECT id FROM users WHERE email=$1", [email]);
     if (existing.length) return res.status(409).json({ error: "Bu e-posta adresi zaten kayıtlı." });
     const passwordHash = await argon2.hash(body.password, { type: argon2.argon2id });
@@ -176,10 +186,6 @@ app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
   try {
     const body = verifyEmailSchema.parse(req.body);
     const email = body.email.trim().toLowerCase();
-    const ownerEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
-    if (!ownerEmail || email !== ownerEmail) {
-      return res.status(403).json({ error: "Şimdilik yalnızca ilk yönetici e-posta adresi doğrulanabilir." });
-    }
     await client.query("BEGIN");
     const { rows } = await client.query("SELECT * FROM email_verifications WHERE email=$1 FOR UPDATE", [email]);
     const pending = rows[0];
@@ -198,15 +204,11 @@ app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
       await client.query("COMMIT");
       return res.status(400).json({ error: "Doğrulama kodu hatalı." });
     }
-    await client.query("SELECT pg_advisory_xact_lock(731904221)");
-    const { rows: countRows } = await client.query("SELECT COUNT(*)::int AS count FROM users");
-    const isFirstUser = countRows[0].count === 0;
-    const role = isFirstUser ? "admin" : "member";
     const displayName = pending.first_name + " " + pending.last_name;
     const { rows: created } = await client.query(
-      `INSERT INTO users(email,display_name,first_name,last_name,password_hash,role,email_verified)
-       VALUES($1,$2,$3,$4,$5,$6,TRUE) RETURNING id,email,display_name,role`,
-      [email, displayName, pending.first_name, pending.last_name, pending.password_hash, role],
+      `INSERT INTO users(email,display_name,first_name,last_name,password_hash,email_verified)
+       VALUES($1,$2,$3,$4,$5,TRUE) RETURNING id,email,display_name`,
+      [email, displayName, pending.first_name, pending.last_name, pending.password_hash],
     );
     await client.query("DELETE FROM email_verifications WHERE email=$1", [email]);
     await client.query("COMMIT");
@@ -215,7 +217,7 @@ app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
       req.session.userId = created[0].id;
       req.session.save((saveError) => {
         if (saveError) return next(saveError);
-        res.status(201).json({ user: { id: created[0].id, email: created[0].email, displayName: created[0].display_name, role: created[0].role, needsPinSetup: true } });
+        res.status(201).json({ user: { id: created[0].id, email: created[0].email, displayName: created[0].display_name, needsPinSetup: true } });
       });
     });
   } catch (error) {
@@ -247,7 +249,7 @@ app.post("/api/auth/login", loginLimiter, async (req, res, next) => {
   try {
     const body = loginSchema.parse(req.body);
     const { rows } = await pool.query(
-      "SELECT id,email,display_name,role,password_hash,pin_hash,email_verified FROM users WHERE email=lower($1) AND is_active=TRUE",
+      "SELECT id,email,display_name,password_hash,pin_hash,email_verified FROM users WHERE email=lower($1) AND is_active=TRUE",
       [body.email],
     );
     if (!rows[0] || !rows[0].email_verified || !(await verifyPassword(rows[0].password_hash, body.password))) {
@@ -260,7 +262,7 @@ app.post("/api/auth/login", loginLimiter, async (req, res, next) => {
         if (saveError) return next(saveError);
         req.user = rows[0];
         await audit(req, "login", "user", rows[0].id);
-        res.json({ user: { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name, role: rows[0].role, needsPinSetup: !rows[0].pin_hash } });
+        res.json({ user: { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name, needsPinSetup: !rows[0].pin_hash } });
       });
     });
   } catch (error) { next(error); }
@@ -273,35 +275,12 @@ app.post("/api/auth/logout", (req, res) => {
   });
 });
 app.get("/api/auth/me", requireAuth, (req, res) => {
-  res.json({ user: { id: req.user.id, email: req.user.email, displayName: req.user.display_name, role: req.user.role, needsPinSetup: !req.user.pin_hash } });
+  res.json({ user: { id: req.user.id, email: req.user.email, displayName: req.user.display_name, needsPinSetup: !req.user.pin_hash } });
 });
 
-app.get("/api/users", requireAuth, requireAdmin, async (_req, res, next) => {
+app.get("/api/accounts", requireAuth, async (req, res, next) => {
   try {
-    const { rows } = await pool.query("SELECT id,email,display_name,role,is_active,created_at FROM users ORDER BY created_at");
-    res.json({ users: rows });
-  } catch (error) { next(error); }
-});
-app.patch("/api/users/:id", requireAuth, requireAdmin, async (req, res, next) => {
-  try {
-    const body = z.object({ isActive: z.boolean().optional(), role: z.enum(["admin", "member"]).optional() })
-      .refine(value => Object.keys(value).length > 0).parse(req.body);
-    if (req.params.id === req.user.id && body.isActive === false) {
-      return res.status(400).json({ error: "Kendi yönetici hesabınızı buradan devre dışı bırakamazsınız." });
-    }
-    const { rows } = await pool.query(
-      "UPDATE users SET is_active=COALESCE($2,is_active), role=COALESCE($3,role), updated_at=NOW() WHERE id=$1 RETURNING id,email,display_name,role,is_active,created_at",
-      [req.params.id, body.isActive ?? null, body.role ?? null],
-    );
-    if (!rows[0]) return res.status(404).json({ error: "Kullanıcı bulunamadı." });
-    await audit(req, "update", "user", req.params.id);
-    res.json({ user: rows[0] });
-  } catch (error) { next(error); }
-});
-
-app.get("/api/accounts", requireAuth, async (_req, res, next) => {
-  try {
-    const { rows } = await pool.query("SELECT * FROM bank_accounts ORDER BY is_pinned DESC, created_at DESC");
+    const { rows } = await pool.query("SELECT * FROM bank_accounts WHERE owner_user_id=$1 ORDER BY is_pinned DESC, created_at DESC", [req.user.id]);
     res.json({ accounts: rows.map(accountDto) });
   } catch (error) { next(error); }
 });
@@ -311,9 +290,9 @@ app.post("/api/accounts", requireAuth, async (req, res, next) => {
     const iban = normalizeIban(body.iban);
     if (!/^[A-Z]{2}[0-9A-Z]{13,32}$/.test(iban)) return res.status(400).json({ error: "IBAN biçimi geçersiz." });
     const { rows } = await pool.query(
-      `INSERT INTO bank_accounts(name,owner,iban_ciphertext,iban_last4,branch,branch_code,account_number,currency,description,tag,note,color,is_favorite,is_pinned,created_by)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
-      [body.name,body.owner,encrypt(iban),iban.slice(-4),body.branch,body.branchCode,body.accountNumber,body.currency.toUpperCase(),body.description,body.tag,body.note,body.color,body.isFavorite,body.isPinned,req.user.id],
+      `INSERT INTO bank_accounts(name,owner,iban_ciphertext,iban_last4,branch,branch_code,account_number,currency,description,tag,note,color,is_favorite,is_pinned,created_by,owner_user_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+      [body.name,body.owner,encrypt(iban),iban.slice(-4),body.branch,body.branchCode,body.accountNumber,body.currency.toUpperCase(),body.description,body.tag,body.note,body.color,body.isFavorite,body.isPinned,req.user.id,req.user.id],
     );
     await audit(req, "create", "bank_account", rows[0].id);
     res.status(201).json({ account: accountDto(rows[0]) });
@@ -322,7 +301,7 @@ app.post("/api/accounts", requireAuth, async (req, res, next) => {
 app.put("/api/accounts/:id", requireAuth, async (req, res, next) => {
   try {
     const body = accountSchema.partial().parse(req.body);
-    const { rows: found } = await pool.query("SELECT * FROM bank_accounts WHERE id=$1", [req.params.id]);
+    const { rows: found } = await pool.query("SELECT * FROM bank_accounts WHERE id=$1 AND owner_user_id=$2", [req.params.id, req.user.id]);
     if (!found[0]) return res.status(404).json({ error: "IBAN kaydı bulunamadı." });
     const current = accountDto(found[0]);
     const merged = { ...current, ...body };
@@ -330,8 +309,8 @@ app.put("/api/accounts/:id", requireAuth, async (req, res, next) => {
     if (!/^[A-Z]{2}[0-9A-Z]{13,32}$/.test(iban)) return res.status(400).json({ error: "IBAN biçimi geçersiz." });
     const { rows } = await pool.query(
       `UPDATE bank_accounts SET name=$2,owner=$3,iban_ciphertext=$4,iban_last4=$5,branch=$6,branch_code=$7,account_number=$8,currency=$9,description=$10,tag=$11,note=$12,color=$13,is_favorite=$14,is_pinned=$15,updated_at=NOW()
-       WHERE id=$1 RETURNING *`,
-      [req.params.id,merged.name,merged.owner,encrypt(iban),iban.slice(-4),merged.branch,merged.branchCode,merged.accountNumber,merged.currency.toUpperCase(),merged.description,merged.tag,merged.note,merged.color,merged.isFavorite,merged.isPinned],
+       WHERE id=$1 AND owner_user_id=$16 RETURNING *`,
+      [req.params.id,merged.name,merged.owner,encrypt(iban),iban.slice(-4),merged.branch,merged.branchCode,merged.accountNumber,merged.currency.toUpperCase(),merged.description,merged.tag,merged.note,merged.color,merged.isFavorite,merged.isPinned,req.user.id],
     );
     await audit(req, "update", "bank_account", req.params.id);
     res.json({ account: accountDto(rows[0]) });
@@ -339,17 +318,17 @@ app.put("/api/accounts/:id", requireAuth, async (req, res, next) => {
 });
 app.delete("/api/accounts/:id", requireAuth, async (req, res, next) => {
   try {
-    await pool.query("UPDATE contacts SET bank_ids=array_remove(bank_ids,$1), updated_at=NOW() WHERE $1=ANY(bank_ids)", [req.params.id]);
-    const result = await pool.query("DELETE FROM bank_accounts WHERE id=$1", [req.params.id]);
+    await pool.query("UPDATE contacts SET bank_ids=array_remove(bank_ids,$1), updated_at=NOW() WHERE owner_user_id=$2 AND $1=ANY(bank_ids)", [req.params.id, req.user.id]);
+    const result = await pool.query("DELETE FROM bank_accounts WHERE id=$1 AND owner_user_id=$2", [req.params.id, req.user.id]);
     if (!result.rowCount) return res.status(404).json({ error: "IBAN kaydı bulunamadı." });
     await audit(req, "delete", "bank_account", req.params.id);
     res.status(204).end();
   } catch (error) { next(error); }
 });
 
-app.get("/api/contacts", requireAuth, async (_req, res, next) => {
+app.get("/api/contacts", requireAuth, async (req, res, next) => {
   try {
-    const { rows } = await pool.query("SELECT * FROM contacts ORDER BY created_at DESC");
+    const { rows } = await pool.query("SELECT * FROM contacts WHERE owner_user_id=$1 ORDER BY created_at DESC", [req.user.id]);
     res.json({ contacts: rows.map(r => ({
       id:r.id,name:r.name,phone:r.phone,email:r.email,bankIds:r.bank_ids,note:r.note,
       color:r.color,isFavorite:r.is_favorite,createdAt:r.created_at,updatedAt:r.updated_at,
@@ -359,9 +338,10 @@ app.get("/api/contacts", requireAuth, async (_req, res, next) => {
 app.post("/api/contacts", requireAuth, async (req, res, next) => {
   try {
     const b = contactSchema.parse(req.body);
+    if (!(await ensureOwnedBankIds(b.bankIds, req.user.id))) return res.status(403).json({ error: "Seçilen IBAN kayıtlarından birine erişim izniniz yok." });
     const { rows } = await pool.query(
-      "INSERT INTO contacts(name,phone,email,bank_ids,note,color,is_favorite,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
-      [b.name,b.phone,b.email,b.bankIds,b.note,b.color,b.isFavorite,req.user.id],
+      "INSERT INTO contacts(name,phone,email,bank_ids,note,color,is_favorite,created_by,owner_user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *",
+      [b.name,b.phone,b.email,b.bankIds,b.note,b.color,b.isFavorite,req.user.id,req.user.id],
     );
     await audit(req,"create","contact",rows[0].id);
     res.status(201).json({ contact: contactDto(rows[0]) });
@@ -370,12 +350,13 @@ app.post("/api/contacts", requireAuth, async (req, res, next) => {
 app.put("/api/contacts/:id", requireAuth, async (req, res, next) => {
   try {
     const b = contactSchema.partial().parse(req.body);
-    const { rows: old } = await pool.query("SELECT * FROM contacts WHERE id=$1",[req.params.id]);
+    const { rows: old } = await pool.query("SELECT * FROM contacts WHERE id=$1 AND owner_user_id=$2",[req.params.id,req.user.id]);
     if (!old[0]) return res.status(404).json({ error: "Kişi bulunamadı." });
     const v = {name:old[0].name,phone:old[0].phone,email:old[0].email,bankIds:old[0].bank_ids,note:old[0].note,color:old[0].color,isFavorite:old[0].is_favorite,...b};
+    if (!(await ensureOwnedBankIds(v.bankIds, req.user.id))) return res.status(403).json({ error: "Seçilen IBAN kayıtlarından birine erişim izniniz yok." });
     const { rows } = await pool.query(
-      "UPDATE contacts SET name=$2,phone=$3,email=$4,bank_ids=$5,note=$6,color=$7,is_favorite=$8,updated_at=NOW() WHERE id=$1 RETURNING *",
-      [req.params.id,v.name,v.phone,v.email,v.bankIds,v.note,v.color,v.isFavorite],
+      "UPDATE contacts SET name=$2,phone=$3,email=$4,bank_ids=$5,note=$6,color=$7,is_favorite=$8,updated_at=NOW() WHERE id=$1 AND owner_user_id=$9 RETURNING *",
+      [req.params.id,v.name,v.phone,v.email,v.bankIds,v.note,v.color,v.isFavorite,req.user.id],
     );
     await audit(req,"update","contact",req.params.id);
     res.json({contact:contactDto(rows[0])});
@@ -383,7 +364,7 @@ app.put("/api/contacts/:id", requireAuth, async (req, res, next) => {
 });
 app.delete("/api/contacts/:id", requireAuth, async (req, res, next) => {
   try {
-    const result = await pool.query("DELETE FROM contacts WHERE id=$1",[req.params.id]);
+    const result = await pool.query("DELETE FROM contacts WHERE id=$1 AND owner_user_id=$2",[req.params.id,req.user.id]);
     if (!result.rowCount) return res.status(404).json({error:"Kişi bulunamadı."});
     await audit(req,"delete","contact",req.params.id);
     res.status(204).end();
@@ -396,7 +377,7 @@ app.get("/api/history", requireAuth, async (req, res, next) => {
     const { rows } = await pool.query(
       `SELECT h.id,h.action,h.account_id,h.channel,h.created_at,b.name AS bank_name,b.iban_ciphertext
        FROM activity_history h LEFT JOIN bank_accounts b ON b.id=h.account_id
-       ORDER BY h.created_at DESC LIMIT $1`,[limit],
+       WHERE h.user_id=$2 ORDER BY h.created_at DESC LIMIT $1`,[limit,req.user.id],
     );
     res.json({ history: rows.map(r => ({
       id:r.id, type:r.action, bankId:r.account_id, bankName:r.bank_name || "Silinmiş hesap",
@@ -407,6 +388,10 @@ app.get("/api/history", requireAuth, async (req, res, next) => {
 app.post("/api/history", requireAuth, async (req, res, next) => {
   try {
     const b = z.object({action:z.enum(["view","copy","share"]),accountId:z.string().uuid().nullable().optional(),channel:z.string().max(40).nullable().optional()}).parse(req.body);
+    if (b.accountId) {
+      const owned = await pool.query("SELECT 1 FROM bank_accounts WHERE id=$1 AND owner_user_id=$2", [b.accountId, req.user.id]);
+      if (!owned.rowCount) return res.status(404).json({ error: "IBAN kaydı bulunamadı." });
+    }
     const { rows } = await pool.query(
       "INSERT INTO activity_history(user_id,account_id,action,channel) VALUES($1,$2,$3,$4) RETURNING *",
       [req.user.id,b.accountId || null,b.action,b.channel || null],
@@ -428,9 +413,9 @@ app.use(express.static(WEB_ROOT, {
   },
 }));
 
-app.delete("/api/history", requireAuth, requireAdmin, async (req, res, next) => {
+app.delete("/api/history", requireAuth, async (req, res, next) => {
   try {
-    await pool.query("DELETE FROM activity_history");
+    await pool.query("DELETE FROM activity_history WHERE user_id=$1", [req.user.id]);
     await audit(req, "delete", "activity_history", null);
     res.status(204).end();
   } catch (error) { next(error); }
