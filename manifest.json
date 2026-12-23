@@ -1,6 +1,6 @@
 {
-  "name": "IBAN Manager Pro",
-  "short_name": "IBAN Pro",
+  "name": "IBAN Manager iX",
+  "short_name": "IBAN iX",
   "description": "IBAN hesaplarınızı kolayca yönetin, kopyalayın ve paylaşın.",
   "start_url": "./index.html?utm_source=homescreen",
   "scope": "./",
