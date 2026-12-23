@@ -24,7 +24,17 @@ if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
 if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 app.disable("x-powered-by");
-app.use(helmet({ crossOriginResourcePolicy: { policy: "same-site" } }));
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "same-site" },
+  // Mevcut tek dosyalı arayüz inline script ve onclick kullanıyor.
+  // CSP bunları engellerse uygulamanın tüm etkileşimleri devre dışı kalır.
+  contentSecurityPolicy: {
+    directives: {
+      scriptSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrcAttr: ["'unsafe-inline'"],
+    },
+  },
+}));
 app.use(express.json({ limit: "256kb" }));
 app.use(session({
   store: new PgSession({ pool, tableName: "user_sessions", createTableIfMissing: true }),
