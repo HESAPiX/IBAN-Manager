@@ -22,7 +22,7 @@
 'use strict';
 
 /* ── Versiyon — her deployment'ta artır ── */
-const CACHE_VERSION = 'v3.1.0';
+const CACHE_VERSION = 'v3.2.0';
 const CACHE_NAME    = `iban-pro-${CACHE_VERSION}`;
 const OFFLINE_URL   = './index.html';
 
