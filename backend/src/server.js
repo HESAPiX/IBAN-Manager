@@ -190,8 +190,15 @@ app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
       await client.query("COMMIT");
       return res.status(400).json({ error: "Doğrulama kodu hatalı." });
     }
+    await client.query("SELECT pg_advisory_xact_lock(731904221)");
     const { rows: countRows } = await client.query("SELECT COUNT(*)::int AS count FROM users");
-    const role = countRows[0].count === 0 ? "admin" : "member";
+    const ownerEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
+    const isFirstUser = countRows[0].count === 0;
+    if (isFirstUser && (!ownerEmail || email !== ownerEmail)) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ error: "İlk yönetici hesabı için sunucuya tanımlı yönetici e-posta adresini kullanın." });
+    }
+    const role = isFirstUser ? "admin" : "member";
     const displayName = pending.first_name + " " + pending.last_name;
     const { rows: created } = await client.query(
       `INSERT INTO users(email,display_name,first_name,last_name,password_hash,role,email_verified)
@@ -263,7 +270,7 @@ app.post("/api/auth/logout", (req, res) => {
   });
 });
 app.get("/api/auth/me", requireAuth, (req, res) => {
-  res.json({ user: { id: req.user.id, email: req.user.email, displayName: req.user.display_name, role: req.user.role } });
+  res.json({ user: { id: req.user.id, email: req.user.email, displayName: req.user.display_name, role: req.user.role, needsPinSetup: !req.user.pin_hash } });
 });
 
 app.get("/api/users", requireAuth, requireAdmin, async (_req, res, next) => {
@@ -272,22 +279,6 @@ app.get("/api/users", requireAuth, requireAdmin, async (_req, res, next) => {
     res.json({ users: rows });
   } catch (error) { next(error); }
 });
-app.post("/api/users", requireAuth, requireAdmin, async (req, res, next) => {
-  try {
-    const body = z.object({
-      email: z.string().email().max(254), displayName: z.string().trim().min(2).max(100),
-      password: z.string().min(12).max(128), role: z.enum(["admin","member"]).default("member"),
-    }).parse(req.body);
-    const hash = await argon2.hash(body.password, { type: argon2.argon2id });
-    const { rows } = await pool.query(
-      "INSERT INTO users(email,display_name,password_hash,role,email_verified) VALUES(lower($1),$2,$3,$4,TRUE) RETURNING id,email,display_name,role,is_active,created_at",
-      [body.email, body.displayName, hash, body.role],
-    );
-    await audit(req, "create", "user", rows[0].id);
-    res.status(201).json({ user: rows[0] });
-  } catch (error) { next(error); }
-});
-
 app.patch("/api/users/:id", requireAuth, requireAdmin, async (req, res, next) => {
   try {
     const body = z.object({ isActive: z.boolean().optional(), role: z.enum(["admin", "member"]).optional() })
