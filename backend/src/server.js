@@ -200,12 +200,7 @@ app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
     }
     await client.query("SELECT pg_advisory_xact_lock(731904221)");
     const { rows: countRows } = await client.query("SELECT COUNT(*)::int AS count FROM users");
-    const ownerEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
     const isFirstUser = countRows[0].count === 0;
-    if (isFirstUser && (!ownerEmail || email !== ownerEmail)) {
-      await client.query("ROLLBACK");
-      return res.status(403).json({ error: "İlk yönetici hesabı için sunucuya tanımlı yönetici e-posta adresini kullanın." });
-    }
     const role = isFirstUser ? "admin" : "member";
     const displayName = pending.first_name + " " + pending.last_name;
     const { rows: created } = await client.query(
