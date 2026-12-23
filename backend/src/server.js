@@ -7,6 +7,7 @@ import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import rateLimit from "express-rate-limit";
 import argon2 from "argon2";
+import nodemailer from "nodemailer";
 import { z } from "zod";
 import { pool } from "./db.js";
 import { encrypt, decrypt, normalizeIban, maskIban } from "./crypto.js";
@@ -51,13 +52,15 @@ app.use(session({
 }));
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: "draft-7", legacyHeaders: false });
-const setupSchema = z.object({
-  setupKey: z.string().min(24),
+const registerSchema = z.object({
+  firstName: z.string().trim().min(2).max(60),
+  lastName: z.string().trim().min(2).max(60),
   email: z.string().email().max(254),
-  displayName: z.string().trim().min(2).max(100),
   password: z.string().min(12).max(128),
 });
+const verifyEmailSchema = z.object({ email: z.string().email().max(254), code: z.string().regex(/^\\d{6}$/) });
 const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1).max(128) });
+const pinSchema = z.object({ pin: z.string().regex(/^\\d{6}$/) });
 const accountSchema = z.object({
   name: z.string().trim().min(1).max(120),
   owner: z.string().max(120).optional().default(""),
@@ -119,45 +122,114 @@ app.get("/api/health", async (_req, res) => {
   }
 });
 
-app.get("/api/setup/status", async (_req, res, next) => {
+async function sendVerificationEmail(email, firstName, code) {
+  const required = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"];
+  const missing = required.filter(key => !process.env[key]);
+  if (missing.length) throw new Error("SMTP_NOT_CONFIGURED");
+  const port = Number(process.env.SMTP_PORT || 587);
+  const transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port,
+    secure: process.env.SMTP_SECURE === "true",
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  });
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: email,
+    subject: "IBAN Manager e-posta doğrulama kodu",
+    text: `Merhaba ${firstName}, IBAN Manager hesabınızı doğrulamak için kodunuz: ${code}. Bu kod 10 dakika geçerlidir. Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#202124"><h2>IBAN Manager</h2><p>Merhaba ${firstName.replace(/[<>]/g, "")}, e-posta adresinizi doğrulamak için aşağıdaki kodu kullanın:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f3f5f8;border-radius:12px;text-align:center">${code}</div><p>Bu kod 10 dakika geçerlidir.</p><small>Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.</small></div>`,
+  });
+}
+
+app.post("/api/auth/register", loginLimiter, async (req, res, next) => {
   try {
-    const { rows } = await pool.query("SELECT EXISTS(SELECT 1 FROM users) AS initialized");
-    res.json({ initialized: rows[0].initialized });
-  } catch (error) { next(error); }
+    const body = registerSchema.parse(req.body);
+    const email = body.email.trim().toLowerCase();
+    const { rows: existing } = await pool.query("SELECT id FROM users WHERE email=$1", [email]);
+    if (existing.length) return res.status(409).json({ error: "Bu e-posta adresi zaten kayıtlı." });
+    const passwordHash = await argon2.hash(body.password, { type: argon2.argon2id });
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+    const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+    await sendVerificationEmail(email, body.firstName, code);
+    await pool.query(
+      `INSERT INTO email_verifications(email,first_name,last_name,password_hash,code_hash,expires_at,attempts,created_at)
+       VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '10 minutes',0,NOW())
+       ON CONFLICT(email) DO UPDATE SET first_name=EXCLUDED.first_name,last_name=EXCLUDED.last_name,
+       password_hash=EXCLUDED.password_hash,code_hash=EXCLUDED.code_hash,
+       expires_at=EXCLUDED.expires_at,attempts=0,created_at=NOW()`,
+      [email, body.firstName, body.lastName, passwordHash, codeHash],
+    );
+    res.status(202).json({ message: "Doğrulama kodu e-posta adresinize gönderildi.", email });
+  } catch (error) {
+    if (error.message === "SMTP_NOT_CONFIGURED") return res.status(503).json({ error: "E-posta gönderimi henüz yapılandırılmadı. Lütfen daha sonra tekrar deneyin." });
+    next(error);
+  }
 });
 
-app.post("/api/setup/initialize", loginLimiter, async (req, res, next) => {
+app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
+  const client = await pool.connect();
   try {
-    const body = setupSchema.parse(req.body);
-    const providedKey = Buffer.from(body.setupKey);
-    const expectedKey = Buffer.from(process.env.INITIAL_SETUP_KEY || "");
-    if (!expectedKey.length || providedKey.length !== expectedKey.length ||
-        !crypto.timingSafeEqual(providedKey, expectedKey)) {
-      return res.status(403).json({ error: "Kurulum anahtarı geçersiz." });
-    }
-
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      // Serialize first-run setup attempts, including when the users table is empty.
-      await client.query("SELECT pg_advisory_xact_lock(731904221)");
-      const { rows: existing } = await client.query("SELECT id FROM users LIMIT 1");
-      if (existing.length) {
-        await client.query("ROLLBACK");
-        return res.status(409).json({ error: "İlk yönetici zaten oluşturulmuş." });
-      }
-      const passwordHash = await argon2.hash(body.password, { type: argon2.argon2id });
-      const { rows } = await client.query(
-        "INSERT INTO users(email, display_name, password_hash, role) VALUES(lower($1),$2,$3,'admin') RETURNING id,email,display_name,role",
-        [body.email, body.displayName, passwordHash],
-      );
-      await client.query("COMMIT");
-      req.session.userId = rows[0].id;
-      res.status(201).json({ user: { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name, role: rows[0].role } });
-    } catch (error) {
+    const body = verifyEmailSchema.parse(req.body);
+    const email = body.email.trim().toLowerCase();
+    await client.query("BEGIN");
+    const { rows } = await client.query("SELECT * FROM email_verifications WHERE email=$1 FOR UPDATE", [email]);
+    const pending = rows[0];
+    if (!pending || new Date(pending.expires_at) < new Date()) {
       await client.query("ROLLBACK");
-      throw error;
-    } finally { client.release(); }
+      return res.status(400).json({ error: "Kod geçersiz veya süresi dolmuş. Yeniden kayıt isteyin." });
+    }
+    if (pending.attempts >= 5) {
+      await client.query("ROLLBACK");
+      return res.status(429).json({ error: "Çok fazla hatalı deneme. Yeniden kayıt isteyin." });
+    }
+    const supplied = Buffer.from(crypto.createHash("sha256").update(body.code).digest("hex"));
+    const expected = Buffer.from(pending.code_hash);
+    if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
+      await client.query("UPDATE email_verifications SET attempts=attempts+1 WHERE email=$1", [email]);
+      await client.query("COMMIT");
+      return res.status(400).json({ error: "Doğrulama kodu hatalı." });
+    }
+    const { rows: countRows } = await client.query("SELECT COUNT(*)::int AS count FROM users");
+    const role = countRows[0].count === 0 ? "admin" : "member";
+    const displayName = pending.first_name + " " + pending.last_name;
+    const { rows: created } = await client.query(
+      `INSERT INTO users(email,display_name,first_name,last_name,password_hash,role,email_verified)
+       VALUES($1,$2,$3,$4,$5,$6,TRUE) RETURNING id,email,display_name,role`,
+      [email, displayName, pending.first_name, pending.last_name, pending.password_hash, role],
+    );
+    await client.query("DELETE FROM email_verifications WHERE email=$1", [email]);
+    await client.query("COMMIT");
+    req.session.regenerate((error) => {
+      if (error) return next(error);
+      req.session.userId = created[0].id;
+      req.session.save((saveError) => {
+        if (saveError) return next(saveError);
+        res.status(201).json({ user: { id: created[0].id, email: created[0].email, displayName: created[0].display_name, role: created[0].role, needsPinSetup: true } });
+      });
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    next(error);
+  } finally { client.release(); }
+});
+
+app.post("/api/auth/pin", requireAuth, async (req, res, next) => {
+  try {
+    const { pin } = pinSchema.parse(req.body);
+    const hash = await argon2.hash(pin, { type: argon2.argon2id });
+    await pool.query("UPDATE users SET pin_hash=$2,updated_at=NOW() WHERE id=$1", [req.user.id, hash]);
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+app.post("/api/auth/pin/verify", requireAuth, loginLimiter, async (req, res, next) => {
+  try {
+    const { pin } = pinSchema.parse(req.body);
+    const { rows } = await pool.query("SELECT pin_hash FROM users WHERE id=$1", [req.user.id]);
+    if (!rows[0]?.pin_hash || !(await argon2.verify(rows[0].pin_hash, pin))) {
+      return res.status(401).json({ error: "6 haneli PIN hatalı." });
+    }
+    res.json({ ok: true });
   } catch (error) { next(error); }
 });
 
@@ -165,10 +237,10 @@ app.post("/api/auth/login", loginLimiter, async (req, res, next) => {
   try {
     const body = loginSchema.parse(req.body);
     const { rows } = await pool.query(
-      "SELECT id,email,display_name,role,password_hash FROM users WHERE email=lower($1) AND is_active=TRUE",
+      "SELECT id,email,display_name,role,password_hash,pin_hash,email_verified FROM users WHERE email=lower($1) AND is_active=TRUE",
       [body.email],
     );
-    if (!rows[0] || !(await verifyPassword(rows[0].password_hash, body.password))) {
+    if (!rows[0] || !rows[0].email_verified || !(await verifyPassword(rows[0].password_hash, body.password))) {
       return res.status(401).json({ error: "E-posta veya şifre hatalı." });
     }
     req.session.regenerate((error) => {
@@ -178,7 +250,7 @@ app.post("/api/auth/login", loginLimiter, async (req, res, next) => {
         if (saveError) return next(saveError);
         req.user = rows[0];
         await audit(req, "login", "user", rows[0].id);
-        res.json({ user: { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name, role: rows[0].role } });
+        res.json({ user: { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name, role: rows[0].role, needsPinSetup: !rows[0].pin_hash } });
       });
     });
   } catch (error) { next(error); }
@@ -208,7 +280,7 @@ app.post("/api/users", requireAuth, requireAdmin, async (req, res, next) => {
     }).parse(req.body);
     const hash = await argon2.hash(body.password, { type: argon2.argon2id });
     const { rows } = await pool.query(
-      "INSERT INTO users(email,display_name,password_hash,role) VALUES(lower($1),$2,$3,$4) RETURNING id,email,display_name,role,is_active,created_at",
+      "INSERT INTO users(email,display_name,password_hash,role,email_verified) VALUES(lower($1),$2,$3,$4,TRUE) RETURNING id,email,display_name,role,is_active,created_at",
       [body.email, body.displayName, hash, body.role],
     );
     await audit(req, "create", "user", rows[0].id);
