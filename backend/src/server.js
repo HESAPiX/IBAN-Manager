@@ -376,7 +376,7 @@ app.get("/api/history", requireAuth, async (req, res, next) => {
     const limit = Math.min(Math.max(Number(req.query.limit) || 100,1),500);
     const { rows } = await pool.query(
       `SELECT h.id,h.action,h.account_id,h.channel,h.created_at,b.name AS bank_name,b.iban_ciphertext
-       FROM activity_history h LEFT JOIN bank_accounts b ON b.id=h.account_id
+       FROM activity_history h LEFT JOIN bank_accounts b ON b.id=h.account_id AND b.owner_user_id=h.user_id
        WHERE h.user_id=$2 ORDER BY h.created_at DESC LIMIT $1`,[limit,req.user.id],
     );
     res.json({ history: rows.map(r => ({
