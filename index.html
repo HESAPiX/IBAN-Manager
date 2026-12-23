@@ -314,6 +314,75 @@ body.privacy-mode .detail-card-num{filter:blur(5px)}
 /* ── DRAG HANDLE ── */
 .drag-handle{width:24px;height:24px;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:2px;cursor:grab;flex-shrink:0}
 .drag-handle span{display:block;height:2px;background:var(--gray-fill3);border-radius:1px}
+
+/* ── DESKTOP LAYOUT ── */
+@media (min-width: 900px) {
+  html, body { min-width: 900px; overflow: hidden; }
+  .app { width: 100%; max-width: none; height: 100vh; min-height: 100vh; margin: 0; }
+  .tab-bar {
+    position: fixed; inset: 0 auto 0 0; width: 248px; max-width: none;
+    margin: 0; padding: 28px 16px; display: flex; flex-direction: column;
+    align-items: stretch; justify-content: flex-start; gap: 8px;
+    border-top: 0; border-right: 1px solid var(--separator);
+    border-radius: 0; z-index: 200;
+  }
+  .tab-bar::before {
+    content: "IBAN Manager"; display: block; padding: 4px 14px 28px;
+    color: var(--text1); font-size: 21px; font-weight: 800; letter-spacing: -.5px;
+  }
+  .tab-item {
+    flex: 0 0 auto; width: 100%; min-height: 48px; padding: 10px 14px;
+    flex-direction: row; justify-content: flex-start; gap: 13px;
+    border-radius: 12px;
+  }
+  .tab-item.active { background: var(--blue-light); }
+  .tab-item .tab-icon { width: 28px; height: 28px; }
+  .tab-icon svg { width: 21px; height: 21px; }
+  .tab-label { font-size: 14px; letter-spacing: 0; font-weight: 600; }
+  .screens {
+    position: relative; flex: 1; width: auto; height: 100vh;
+    margin-left: 248px; overflow: hidden;
+  }
+  .screen {
+    inset: 0; padding: 28px 36px 52px; overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .screen.active { display: block; }
+  .greeting-wrap { padding: 8px 0 24px; }
+  .greeting-title { font-size: 36px; }
+  .greeting-sub { font-size: 16px; }
+  .nav-header { padding: 4px 0 20px; background: transparent; position: relative; }
+  .nav-title { font-size: 30px; }
+  .summary-banner { margin: 0 0 22px; padding: 26px 30px; }
+  .sb-big { font-size: 38px; }
+  .section-label { padding: 22px 0 10px; font-size: 13px; }
+  .search-bar { padding: 0 0 12px; max-width: 760px; }
+  .chip-row { padding: 0 0 14px; }
+  .stats-row { padding: 0; max-width: 900px; gap: 14px; }
+  .quick-grid { padding: 0; max-width: 760px; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 14px; }
+  .quick-item { align-items: flex-start; }
+  .quick-item .quick-icon { width: 58px; height: 58px; }
+  .quick-label { font-size: 13px; }
+  .fav-scroll, .h-scroll { padding-left: 0; padding-right: 0; }
+  .card, .list-card, .bank-card { margin-left: 0; margin-right: 0; }
+  .bank-card { max-width: 980px; }
+  .list-card { max-width: 1100px; }
+  .fab { right: 36px; bottom: 32px; }
+  .bulk-bar { left: 248px; right: 0; bottom: 0; max-width: none; border-radius: 14px 14px 0 0; }
+  .undo-bar { bottom: 24px; max-width: 520px; }
+  .modal-overlay { padding: 24px; align-items: center; }
+  .modal-sheet {
+    width: min(720px, calc(100vw - 320px)); max-width: 720px;
+    max-height: min(88vh, 900px); margin: auto; border-radius: 22px;
+  }
+  .modal-handle { display: none; }
+}
+@media (min-width: 1400px) {
+  .screen { padding-left: 48px; padding-right: 48px; }
+  .screens { margin-left: 264px; }
+  .tab-bar { width: 264px; }
+}
+
 </style>
 <!-- PWA Manifest -->
 <link rel="manifest" href="./manifest.json">
