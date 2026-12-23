@@ -150,7 +150,7 @@ app.post("/api/auth/register", loginLimiter, async (req, res, next) => {
     if (existing.length) return res.status(409).json({ error: "Bu e-posta adresi zaten kayıtlı." });
     const passwordHash = await argon2.hash(body.password, { type: argon2.argon2id });
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-    const codeHash = crypto.createHash("sha256").update(code).digest("hex");
+    const codeHash = crypto.createHmac("sha256", process.env.SESSION_SECRET).update(code).digest("hex");
     await sendVerificationEmail(email, body.firstName, code);
     await pool.query(
       `INSERT INTO email_verifications(email,first_name,last_name,password_hash,code_hash,expires_at,attempts,created_at)
@@ -183,7 +183,7 @@ app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
       await client.query("ROLLBACK");
       return res.status(429).json({ error: "Çok fazla hatalı deneme. Yeniden kayıt isteyin." });
     }
-    const supplied = Buffer.from(crypto.createHash("sha256").update(body.code).digest("hex"));
+    const supplied = Buffer.from(crypto.createHmac("sha256", process.env.SESSION_SECRET).update(body.code).digest("hex"));
     const expected = Buffer.from(pending.code_hash);
     if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
       await client.query("UPDATE email_verifications SET attempts=attempts+1 WHERE email=$1", [email]);
