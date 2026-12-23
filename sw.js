@@ -1,5 +1,5 @@
 /**
- * IBAN Manager Pro — Service Worker v3.0
+ * IBAN Manager iX — Service Worker v3.0
  * ═══════════════════════════════════════════════════════════════
  *
  * STRATEJİ:
@@ -22,8 +22,8 @@
 'use strict';
 
 /* ── Versiyon — her deployment'ta artır ── */
-const CACHE_VERSION = 'v3.2.0';
-const CACHE_NAME    = `iban-pro-${CACHE_VERSION}`;
+const CACHE_VERSION = 'v3.3.0';
+const CACHE_NAME    = `iban-manager-ix-${CACHE_VERSION}`;
 const OFFLINE_URL   = './index.html';
 
 /* ── App Shell: ilk kurulumda mutlaka cache'lenmesi gereken dosyalar ── */
@@ -95,7 +95,7 @@ self.addEventListener('activate', event => {
 
       /* 1. Eski cache versiyonlarını sil */
       caches.keys().then(keys => {
-        const stale = keys.filter(k => k.startsWith('iban-pro-') && k !== CACHE_NAME);
+        const stale = keys.filter(k => (k.startsWith('iban-pro-') || k.startsWith('iban-manager-ix-')) && k !== CACHE_NAME);
         if (stale.length) console.log('[SW] Eski cache\'ler siliniyor:', stale);
         return Promise.all(stale.map(k => caches.delete(k)));
       }),
@@ -283,7 +283,7 @@ self.addEventListener('sync', event => {
 
 async function syncIBANData() {
   /*
-   * IBAN Manager Pro tamamen localStorage tabanlı çalışır.
+   * IBAN Manager iX tamamen localStorage tabanlı çalışır.
    * Tüm CRUD işlemleri zaten offline yapılır (state.js).
    * Bu stub, ileride CloudKit / backend entegrasyonu için hazırdır.
    *
@@ -307,7 +307,7 @@ self.addEventListener('push', event => {
   try {
     payload = event.data.json();
   } catch {
-    payload = { title: 'IBAN Manager Pro', body: event.data.text() };
+    payload = { title: 'IBAN Manager iX', body: event.data.text() };
   }
 
   const options = {
@@ -323,7 +323,7 @@ self.addEventListener('push', event => {
 
   event.waitUntil(
     self.registration.showNotification(
-      payload.title || 'IBAN Manager Pro',
+      payload.title || 'IBAN Manager iX',
       options
     )
   );
@@ -438,4 +438,4 @@ async function updateCacheInBackground() {
   }
 }
 
-console.log(`[SW] IBAN Manager Pro Service Worker ${CACHE_VERSION} yüklendi`);
+console.log(`[SW] IBAN Manager iX Service Worker ${CACHE_VERSION} yüklendi`);
