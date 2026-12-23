@@ -9,16 +9,11 @@ Bu servis, PostgreSQL'i uygulama sahibinin kendi bilgisayarında çalıştırmak
 - Uzak cihaz erişimi için sabit alan adı ve HTTPS tüneli / güvenli ağ geçidi
 
 ## İlk kurulum
-1. `backend` klasöründe PowerShell açın ve `./scripts/start-local.ps1` komutunu çalıştırın. Betik `.env` dosyasını güvenli anahtarlarla oluşturur, PostgreSQL'i başlatır, migration'ı uygular ve sunucuyu açar.
-2. Güçlü ve birbirinden farklı üç sır üretin:
-   - `SESSION_SECRET`: en az 32 rastgele karakter.
-   - `IBAN_ENCRYPTION_KEY`: 32 baytlık base64 anahtar.
-   - `INITIAL_SETUP_KEY`: tek seferlik kurulum anahtarı.
-3. `POSTGRES_PASSWORD` değerini .env içine ekleyin; `DATABASE_URL` aynı parola ile eşleşmelidir.
-4. PostgreSQL'i başlatın: `docker compose up -d postgres`
-5. Bağımlılıkları yükleyin: `npm install`
-6. Şemayı oluşturun: `npm run migrate`
-7. API'yi başlatın: `npm start`
+1. Node.js 20+ ve Docker Desktop kurulu olsun.
+2. `backend` klasöründe PowerShell açın.
+3. `./scripts/start-local.ps1` komutunu çalıştırın. Betik güvenli anahtarlar içeren `.env` dosyasını oluşturur, PostgreSQL'i başlatır, migration'ı uygular ve API'yi başlatır.
+4. Betiğin ekranda gösterdiği `INITIAL_SETUP_KEY` değerini ilk açılışta yönetici hesabı oluşturma ekranına girin.
+5. Yönetici hesabı için e-posta ve en az 12 karakterli bir parola belirleyin.
 
 ## API
 - `GET /api/health`
@@ -41,10 +36,6 @@ Bu servis, PostgreSQL'i uygulama sahibinin kendi bilgisayarında çalıştırmak
 - `.env`, şifreleme anahtarı ve veritabanı parolası Git'e eklenmemelidir.
 - İnternete açarken API'yi doğrudan port-forward etmeyin. HTTPS reverse proxy / güvenli tünel kullanın; API ve arayüz aynı güvenilir origin üzerinden sunulmalıdır.
 - Yedekler şifreli ve bilgisayardan ayrı güvenli bir diskte tutulmalıdır.
-
-## Mevcut arayüzle entegrasyon
-Bu commit backend ve veri katmanının ilk temelini ekler. Mevcut tek dosyalı arayüz hâlâ localStorage kullanır; bu API ile oturum açma ve CRUD senkronizasyonunun arayüze bağlanması ayrı entegrasyon adımıdır. Bu nedenle henüz üretim kullanımı için tamamlanmış sayılmaz.
-
 
 ## Arayüz + API birlikte çalıştırma
 Güncel sürümde arayüz Express tarafından aynı origin üzerinden sunulur. Uygulamayı GitHub Pages adresinden değil, yerel sunucudan açın:

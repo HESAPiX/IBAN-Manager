@@ -20,7 +20,7 @@ if (-not (Test-Path ".env")) {
   $content = $content.Replace("SESSION_SECRET=GENERATE_A_RANDOM_SECRET_AT_LEAST_32_BYTES", "SESSION_SECRET=$session")
   $content = $content.Replace("IBAN_ENCRYPTION_KEY=GENERATE_A_SEPARATE_32_BYTE_BASE64_KEY", "IBAN_ENCRYPTION_KEY=$encryption")
   $content = $content.Replace("INITIAL_SETUP_KEY=GENERATE_A_ONE_TIME_SETUP_SECRET", "INITIAL_SETUP_KEY=$setup")
-  Set-Content -Path ".env" -Value $content -Encoding utf8
+  [System.IO.File]::WriteAllText(".env", $content, (New-Object System.Text.UTF8Encoding($false)))
   Write-Host ""
   Write-Host "İlk yönetici hesabını oluştururken kullanacağınız kurulum anahtarı:" -ForegroundColor Yellow
   Write-Host $setup -ForegroundColor Cyan
