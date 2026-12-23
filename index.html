@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="IBAN Manager">
+<meta name="apple-mobile-web-app-title" content="IBAN Manager iX">
 <meta name="theme-color" content="#007AFF">
-<title>IBAN Manager Pro Ultimate</title>
+<title>IBAN Manager iX</title>
 <style>
 :root {
   --blue:#007AFF;--blue-light:#E8F4FF;--blue-dark:#0055D4;
@@ -455,12 +455,12 @@ body.privacy-mode .detail-card-num{filter:blur(5px)}
 
 <!-- Open Graph (Paylaşım önizlemesi) -->
 <meta property="og:type"        content="website">
-<meta property="og:title"       content="IBAN Manager Pro">
+<meta property="og:title"       content="IBAN Manager iX">
 <meta property="og:description" content="IBAN hesaplarınızı kolayca yönetin, kopyalayın ve paylaşın.">
 <meta property="og:image"       content="./icons/icon-512x512.png">
 
 <!-- SEO -->
-<meta name="description" content="IBAN Manager Pro — Türkiye'nin en kapsamlı IBAN yönetim uygulaması. Hesaplarınızı kaydedin, kopyalayın, paylaşın.">
+<meta name="description" content="IBAN Manager iX — Türkiye'nin en kapsamlı IBAN yönetim uygulaması. Hesaplarınızı kaydedin, kopyalayın, paylaşın.">
 <meta name="keywords"    content="IBAN, banka, hesap, Türkiye, para transferi, TR IBAN">
 <meta name="robots"      content="noindex, nofollow"><!-- Kişisel finans uygulaması -->
 
@@ -472,7 +472,7 @@ body.privacy-mode .detail-card-num{filter:blur(5px)}
 <!-- ══ LOCK SCREEN ══ -->
 <div class="lock-screen" id="lockScreen">
   <div class="lock-icon">🔒</div>
-  <div class="lock-title">IBAN Manager Pro</div>
+  <div class="lock-title">IBAN Manager iX</div>
   <div class="lock-sub">Devam etmek için 6 haneli PIN kodunuzu girin</div>
   <div class="pin-dots" id="pinDots">
     <div class="pin-dot" id="d0"></div><div class="pin-dot" id="d1"></div><div class="pin-dot" id="d2"></div>
@@ -749,7 +749,7 @@ body.privacy-mode .detail-card-num{filter:blur(5px)}
       <div class="settings-label" style="color:var(--red)">Tüm Verileri Sil</div>
     </div>
   </div>
-  <div style="text-align:center;padding:20px;color:var(--text4);font-size:12px">IBAN Manager Pro Ultimate v2.0<br>© 2026 Tüm hakları saklıdır</div>
+  <div style="text-align:center;padding:20px;color:var(--text4);font-size:12px">IBAN Manager iX v2.0<br>© 2026 Tüm hakları saklıdır</div>
 </div>
 
 </div><!-- /screens -->
@@ -2309,7 +2309,7 @@ function showCloudAuth(mode, message) {
   if(!gate){gate=document.createElement('div');gate.id='cloudAuthGate';document.body.appendChild(gate);}
   gate.style.cssText='position:fixed;inset:0;z-index:99999;background:var(--bg,#f2f2f7);display:flex;align-items:center;justify-content:center;padding:22px;font-family:inherit;';
   const reg=mode==='register', verify=mode==='verify';
-  const title=reg?'Hesap oluştur':verify?'E-posta doğrulama':'IBAN Manager’a giriş yap';
+  const title=reg?'Hesap oluştur':verify?'E-posta doğrulama':'IBAN Manager iX’e giriş yap';
   const subtitle=reg?'Adınızı, soyadınızı ve hesap bilgilerinizi girin.':verify?'E-posta adresinize gönderilen 6 haneli kodu girin.':'E-posta ve ana şifrenizle giriş yapın.';
   gate.innerHTML='<div style="width:100%;max-width:420px;background:var(--card-bg,#fff);border:1px solid var(--separator,#ddd);border-radius:24px;padding:26px;box-shadow:0 18px 60px rgba(0,0,0,.14)">'+
     '<div style="font-size:34px;margin-bottom:8px">🏦</div><div style="font-size:24px;font-weight:800;margin-bottom:6px">'+title+'</div>'+
@@ -2577,7 +2577,7 @@ init();
 </script>
 <script>
 /* ════════════════════════════════════════════════════════════════
-   IBAN Manager Pro — PWA Bootstrap
+   IBAN Manager iX — PWA Bootstrap
    Service Worker kaydı, güncelleme yönetimi, install prompt
    ════════════════════════════════════════════════════════════════ */
 (function () {
@@ -2662,7 +2662,7 @@ init();
 
     // Opsiyonel: Otomatik güncelleme butonu (3 saniye sonra)
     setTimeout(() => {
-      const confirmed = confirm('IBAN Manager Pro güncellendi. Şimdi yeniden başlatılsın mı?');
+      const confirmed = confirm('IBAN Manager iX güncellendi. Şimdi yeniden başlatılsın mı?');
       if (confirmed) {
         newWorker.postMessage({ type: 'SKIP_WAITING' });
         window.location.reload();
@@ -2718,7 +2718,7 @@ init();
   window.addEventListener('appinstalled', () => {
     console.log('[PWA] App installed!');
     deferredPrompt = null;
-    if (typeof showToast === 'function') showToast('🏦 IBAN Manager Pro yüklendi!');
+    if (typeof showToast === 'function') showToast('🏦 IBAN Manager iX yüklendi!');
     if (typeof state !== 'undefined' && typeof save === 'function') {
       state.stats.pwaInstalled = true;
       save();
