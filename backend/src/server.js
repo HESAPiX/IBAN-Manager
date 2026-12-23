@@ -1,5 +1,6 @@
 import "dotenv/config";
 import crypto from "node:crypto";
+import path from "node:path";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -14,7 +15,7 @@ import { requireAuth, requireAdmin, verifyPassword } from "./auth.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
-const HOST = process.env.HOST || "127.0.0.1";
+const HOST = process.env.HOST || "0.0.0.0";
 const PgSession = connectPgSimple(session);
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -90,6 +91,14 @@ function accountDto(row) {
     description: row.description, tag: row.tag, note: row.note, color: row.color,
     isFavorite: row.is_favorite, isPinned: row.is_pinned,
     createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+function contactDto(row) {
+  return {
+    id:row.id, name:row.name, phone:row.phone, email:row.email,
+    bankIds:row.bank_ids, note:row.note, color:row.color,
+    isFavorite:row.is_favorite, createdAt:row.created_at, updatedAt:row.updated_at,
   };
 }
 
@@ -287,7 +296,7 @@ app.post("/api/contacts", requireAuth, async (req, res, next) => {
       [b.name,b.phone,b.email,b.bankIds,b.note,b.color,b.isFavorite,req.user.id],
     );
     await audit(req,"create","contact",rows[0].id);
-    res.status(201).json({ contact: rows[0] });
+    res.status(201).json({ contact: contactDto(rows[0]) });
   } catch (error) { next(error); }
 });
 app.put("/api/contacts/:id", requireAuth, async (req, res, next) => {
@@ -301,7 +310,7 @@ app.put("/api/contacts/:id", requireAuth, async (req, res, next) => {
       [req.params.id,v.name,v.phone,v.email,v.bankIds,v.note,v.color,v.isFavorite],
     );
     await audit(req,"update","contact",req.params.id);
-    res.json({contact:rows[0]});
+    res.json({contact:contactDto(rows[0])});
   } catch (error) { next(error); }
 });
 app.delete("/api/contacts/:id", requireAuth, async (req, res, next) => {
@@ -317,9 +326,14 @@ app.get("/api/history", requireAuth, async (req, res, next) => {
   try {
     const limit = Math.min(Math.max(Number(req.query.limit) || 100,1),500);
     const { rows } = await pool.query(
-      "SELECT * FROM activity_history ORDER BY created_at DESC LIMIT $1",[limit],
+      `SELECT h.id,h.action,h.account_id,h.channel,h.created_at,b.name AS bank_name,b.iban_ciphertext
+       FROM activity_history h LEFT JOIN bank_accounts b ON b.id=h.account_id
+       ORDER BY h.created_at DESC LIMIT $1`,[limit],
     );
-    res.json({ history: rows });
+    res.json({ history: rows.map(r => ({
+      id:r.id, type:r.action, bankId:r.account_id, bankName:r.bank_name || "Silinmiş hesap",
+      iban:r.iban_ciphertext ? decrypt(r.iban_ciphertext) : "", via:r.channel, ts:r.created_at,
+    })) });
   } catch (error) { next(error); }
 });
 app.post("/api/history", requireAuth, async (req, res, next) => {
@@ -330,6 +344,27 @@ app.post("/api/history", requireAuth, async (req, res, next) => {
       [req.user.id,b.accountId || null,b.action,b.channel || null],
     );
     res.status(201).json({entry:rows[0]});
+  } catch (error) { next(error); }
+});
+
+// Serve the existing web client from the same origin as the API.
+const WEB_ROOT = path.resolve(process.cwd(), process.env.WEB_ROOT || "..");
+app.use("/backend", (_req, res) => res.sendStatus(404));
+app.use(express.static(WEB_ROOT, {
+  index: "index.html",
+  dotfiles: "deny",
+  etag: true,
+  maxAge: 0,
+  setHeaders(res, filePath) {
+    if (/\\.(html|js|css|json)$/i.test(filePath)) res.setHeader("Cache-Control", "no-cache");
+  },
+}));
+
+app.delete("/api/history", requireAuth, async (req, res, next) => {
+  try {
+    await pool.query("DELETE FROM activity_history");
+    await audit(req, "delete", "activity_history", null);
+    res.status(204).end();
   } catch (error) { next(error); }
 });
 

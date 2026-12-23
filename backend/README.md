@@ -44,3 +44,15 @@ Bu servis, PostgreSQL'i uygulama sahibinin kendi bilgisayarında çalıştırmak
 
 ## Mevcut arayüzle entegrasyon
 Bu commit backend ve veri katmanının ilk temelini ekler. Mevcut tek dosyalı arayüz hâlâ localStorage kullanır; bu API ile oturum açma ve CRUD senkronizasyonunun arayüze bağlanması ayrı entegrasyon adımıdır. Bu nedenle henüz üretim kullanımı için tamamlanmış sayılmaz.
+
+
+## Arayüz + API birlikte çalıştırma
+Güncel sürümde arayüz Express tarafından aynı origin üzerinden sunulur. Uygulamayı GitHub Pages adresinden değil, yerel sunucudan açın:
+- Bu bilgisayarda: `http://localhost:3001`
+- Aynı ağdaki cihazlar: sunucu bilgisayarının yerel IP adresi ve `:3001` portu.
+
+Sunucu varsayılan olarak ağ arayüzlerinde dinler (`HOST=0.0.0.0`). Windows Güvenlik Duvarı'nda 3001/TCP erişimini yalnızca güvenilir yerel ağ için açın. İnternet erişimini ayrıca HTTPS tüneli/reverse proxy ile yapılandırın; PostgreSQL portunu kesinlikle internete açmayın.
+
+İlk açılışta yönetici oluşturma ekranı gelir. `.env` içindeki `INITIAL_SETUP_KEY` değerini kullanın. Yönetici hesabı oluşturulduktan sonra bu anahtarı değiştirin veya kaldırın. Sonraki girişlerde e-posta ve parola kullanılır.
+
+Eski tarayıcı sürümündeki kayıtlar yeni sunucuya otomatik taşınmaz. Eski uygulamadan JSON yedeği alın; yeni sunucuya giriş yaptıktan sonra Ayarlar > İçe Aktar ile aktarın. Aktarım sırasında eski IBAN ve kişi kimlikleri yeni sunucu kimliklerine eşlenir.

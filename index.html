@@ -2105,6 +2105,382 @@ function showToast(msg){
   toastT=setTimeout(()=>el.classList.remove('show'),2500);
 }
 
+
+// ══ CLOUD API INTEGRATION ══
+let cloudUser = null;
+let cloudReady = false;
+let cloudSaving = false;
+
+async function apiRequest(path, options = {}) {
+  const response = await fetch('/api' + path, {
+    method: options.method || 'GET',
+    credentials: 'same-origin',
+    headers: options.body === undefined ? (options.headers || {}) : { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Sunucu isteği başarısız (' + response.status + ').');
+  return data;
+}
+
+function accountFromApi(a) {
+  return {
+    id:a.id, name:a.name, owner:a.owner || '', iban:a.iban, branch:a.branch || '',
+    branchCode:a.branchCode || '', accNum:a.accountNumber || '', currency:a.currency || 'TRY',
+    desc:a.description || '', tag:a.tag || '', note:a.note || '', color:a.color || '',
+    fav:!!a.isFavorite, pinned:!!a.isPinned,
+    createdAt:a.createdAt ? new Date(a.createdAt).getTime() : Date.now()
+  };
+}
+function contactFromApi(c) {
+  return {
+    id:c.id, name:c.name, phone:c.phone || '', email:c.email || '',
+    bankIds:Array.isArray(c.bankIds) ? c.bankIds : [], note:c.note || '',
+    color:c.color || '', fav:!!c.isFavorite,
+    createdAt:c.createdAt ? new Date(c.createdAt).getTime() : Date.now(),
+    lastUsed:c.lastUsed ? new Date(c.lastUsed).getTime() : 0
+  };
+}
+function historyFromApi(h) {
+  return {
+    id:h.id, type:h.type, bankId:h.bankId, bankName:h.bankName || 'Silinmiş hesap',
+    iban:h.iban || '', via:h.via || null, ts:h.ts ? new Date(h.ts).getTime() : Date.now()
+  };
+}
+function accountPayload(b) {
+  return {
+    name:b.name, owner:b.owner || '', iban:b.iban, branch:b.branch || '',
+    branchCode:b.branchCode || '', accountNumber:b.accNum || '',
+    currency:b.currency || 'TRY', description:b.desc || '', tag:b.tag || '',
+    note:b.note || '', color:b.color || '', isFavorite:!!b.fav, isPinned:!!b.pinned
+  };
+}
+function contactPayload(c) {
+  return {
+    name:c.name, phone:c.phone || '', email:c.email || '', bankIds:c.bankIds || [],
+    note:c.note || '', color:c.color || '', isFavorite:!!c.fav
+  };
+}
+async function cloudLoadData() {
+  const results = await Promise.all([
+    apiRequest('/accounts'), apiRequest('/contacts'), apiRequest('/history?limit=200')
+  ]);
+  state.banks = results[0].accounts.map(accountFromApi);
+  state.contacts = results[1].contacts.map(contactFromApi);
+  state.history = results[2].history.map(historyFromApi);
+  state.stats.copies = state.history.filter(x => x.type === 'copy').length;
+  state.stats.shares = state.history.filter(x => x.type === 'share').length;
+  cloudReady = true;
+  renderAll();
+  applySettings();
+  if (state.settings.lock) showLock();
+  installCloudAccountControl();
+}
+function cloudLoadLocalPreferences() {
+  try {
+    const raw = localStorage.getItem(SK);
+    if (!raw) return;
+    const old = JSON.parse(raw);
+    if (old.settings) state.settings = {...state.settings, ...old.settings};
+    if (old.stats) state.stats = {...state.stats, ...old.stats};
+    if (old.pinCode) state.pinCode = old.pinCode;
+  } catch (_) {}
+}
+function save() {
+  try {
+    localStorage.setItem(SK, JSON.stringify({
+      settings:state.settings, stats:state.stats, pinCode:state.pinCode
+    }));
+  } catch (_) {}
+}
+function load() {
+  cloudLoadLocalPreferences();
+  state.banks = [];
+  state.contacts = [];
+  state.history = [];
+  return Promise.resolve(true);
+}
+function showCloudAuth(mode, message) {
+  let gate = document.getElementById('cloudAuthGate');
+  if (!gate) {
+    gate = document.createElement('div');
+    gate.id = 'cloudAuthGate';
+    document.body.appendChild(gate);
+  }
+  gate.style.cssText = 'position:fixed;inset:0;z-index:99999;background:var(--bg,#f2f2f7);display:flex;align-items:center;justify-content:center;padding:22px;font-family:inherit;';
+  const setup = mode === 'setup';
+  gate.innerHTML =
+    '<div style="width:100%;max-width:390px;background:var(--card-bg,#fff);border:1px solid var(--separator, #ddd);border-radius:24px;padding:26px;box-shadow:0 18px 60px rgba(0,0,0,.14)">' +
+      '<div style="font-size:34px;margin-bottom:8px">🏦</div>' +
+      '<div style="font-size:24px;font-weight:800;margin-bottom:6px">IBAN Manager</div>' +
+      '<div style="font-size:14px;color:var(--text3);margin-bottom:22px">' +
+        (setup ? 'İlk yönetici hesabını oluşturun.' : 'Devam etmek için hesabınıza giriş yapın.') +
+      '</div>' +
+      '<form id="cloudAuthForm" style="display:grid;gap:12px">' +
+        (setup ? '<input id="cloudDisplayName" required minlength="2" placeholder="Ad soyad" autocomplete="name" style="' + cloudInputStyle() + '">' : '') +
+        '<input id="cloudEmail" type="email" required placeholder="E-posta" autocomplete="username" style="' + cloudInputStyle() + '">' +
+        '<input id="cloudPassword" type="password" required minlength="' + (setup ? '12' : '1') + '" placeholder="Şifre' + (setup ? ' (en az 12 karakter)' : '') + '" autocomplete="' + (setup ? 'new-password' : 'current-password') + '" style="' + cloudInputStyle() + '">' +
+        (setup ? '<input id="cloudSetupKey" type="password" required minlength="24" placeholder="İlk kurulum anahtarı" style="' + cloudInputStyle() + '">' : '') +
+        '<div id="cloudAuthError" style="min-height:18px;color:#d93025;font-size:13px"></div>' +
+        '<button id="cloudAuthSubmit" type="submit" style="border:0;border-radius:13px;background:#007aff;color:white;padding:14px;font-size:15px;font-weight:700;cursor:pointer">' +
+          (setup ? 'Yönetici hesabını oluştur' : 'Giriş yap') +
+        '</button>' +
+      '</form>' +
+      '<div style="margin-top:16px;font-size:12px;color:var(--text3);line-height:1.5">Verileriniz bu uygulamanın bağlı olduğu özel sunucuda saklanır. IBAN kayıtları tarayıcıda kalıcı olarak tutulmaz.</div>' +
+    '</div>';
+  const form = document.getElementById('cloudAuthForm');
+  form.addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const button = document.getElementById('cloudAuthSubmit');
+    const errorEl = document.getElementById('cloudAuthError');
+    button.disabled = true;
+    button.textContent = 'Bağlanıyor…';
+    errorEl.textContent = '';
+    try {
+      let result;
+      const email = document.getElementById('cloudEmail').value.trim();
+      const password = document.getElementById('cloudPassword').value;
+      if (setup) {
+        result = await apiRequest('/setup/initialize', {method:'POST', body:{
+          setupKey:document.getElementById('cloudSetupKey').value,
+          email, password,
+          displayName:document.getElementById('cloudDisplayName').value.trim()
+        }});
+      } else {
+        result = await apiRequest('/auth/login', {method:'POST', body:{email,password}});
+      }
+      cloudUser = result.user;
+      await cloudLoadData();
+      gate.remove();
+      showToast('✅ Hoş geldiniz, ' + (cloudUser.displayName || cloudUser.email));
+    } catch (error) {
+      errorEl.textContent = error.message || 'Giriş yapılamadı.';
+      button.disabled = false;
+      button.textContent = setup ? 'Yönetici hesabını oluştur' : 'Giriş yap';
+    }
+  });
+}
+function cloudInputStyle() {
+  return 'width:100%;box-sizing:border-box;border:1px solid var(--separator,#ddd);border-radius:12px;padding:13px 14px;background:var(--bg,#f7f7f7);color:var(--text1,#111);font:inherit;font-size:15px;outline:none';
+}
+function installCloudAccountControl() {
+  if (document.getElementById('cloudAccountControl')) return;
+  const btn = document.createElement('button');
+  btn.id = 'cloudAccountControl';
+  btn.type = 'button';
+  btn.textContent = '☻ ' + (cloudUser?.displayName || cloudUser?.email || 'Hesap');
+  btn.style.cssText = 'position:fixed;right:12px;top:calc(10px + var(--safe-top,0px));z-index:9000;border:1px solid var(--separator);border-radius:18px;padding:7px 11px;background:var(--card-bg);color:var(--text1);font-size:11px;font-weight:700;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.08)';
+  btn.addEventListener('click', async function() {
+    if (!confirm('Oturumu kapatmak istiyor musunuz?')) return;
+    try {
+      await apiRequest('/auth/logout', {method:'POST'});
+      cloudUser = null;
+      cloudReady = false;
+      document.getElementById('cloudAccountControl')?.remove();
+      showCloudAuth('login');
+    } catch (error) { showToast('⚠️ ' + error.message); }
+  });
+  document.body.appendChild(btn);
+}
+async function init() {
+  await load();
+  try {
+    const setup = await apiRequest('/setup/status');
+    if (setup.initialized) {
+      try {
+        const me = await apiRequest('/auth/me');
+        cloudUser = me.user;
+        await cloudLoadData();
+        installCloudAccountControl();
+        return;
+      } catch (_) {
+        showCloudAuth('login');
+        return;
+      }
+    }
+    showCloudAuth('setup');
+  } catch (error) {
+    document.body.innerHTML = '<div style="font-family:Arial;padding:32px;max-width:600px;margin:10vh auto;color:#222"><h2>IBAN Manager sunucusuna bağlanılamadı</h2><p style="margin-top:12px">API bağlantısı kurulamadı. Uygulamayı backend sunucusunun adresinden açtığınızdan emin olun.</p><p style="margin-top:12px;color:#b00020">' + String(error.message || error).replace(/[<>&"]/g, '') + '</p></div>';
+  }
+}
+
+// Server-backed IBAN operations
+async function saveBank() {
+  const name=document.getElementById('fBankName').value.trim();
+  const iban=validateIBAN(document.getElementById('fIBAN').value.trim());
+  if(!name){showToast('⚠️ Banka adı zorunludur');return}
+  if(!iban){showToast('⚠️ Geçerli bir TR IBAN giriniz (TR + 24 rakam)');return}
+  const editId=document.getElementById('editId').value;
+  const old=state.banks.find(b=>b.id===editId);
+  const bank={
+    id:editId||null,name,iban,owner:document.getElementById('fOwner').value.trim(),
+    accNum:document.getElementById('fAccNum').value.trim(),
+    branch:document.getElementById('fBranch').value.trim(),
+    branchCode:document.getElementById('fBranchCode').value.trim(),
+    currency:document.getElementById('fCurrency').value,
+    desc:document.getElementById('fDesc').value.trim(),
+    tag:document.getElementById('fTag').value.trim(),
+    note:document.getElementById('fNote').value.trim(),
+    color:getSelectedColor('colorPick'),fav:old ? !!old.fav : false,
+    pinned:old ? !!old.pinned : false,createdAt:old ? old.createdAt : Date.now()
+  };
+  try {
+    const result = editId
+      ? await apiRequest('/accounts/' + encodeURIComponent(editId), {method:'PUT',body:accountPayload(bank)})
+      : await apiRequest('/accounts', {method:'POST',body:accountPayload(bank)});
+    const saved = accountFromApi(result.account);
+    if (editId) state.banks=state.banks.map(x=>x.id===editId?saved:x);
+    else state.banks.unshift(saved);
+    renderAll();closeModal('addModal');showToast(editId?'✅ Hesap güncellendi':'✅ Hesap eklendi');
+  } catch (error) { showToast('⚠️ ' + error.message); }
+}
+async function deleteBank(id) {
+  const b=state.banks.find(x=>x.id===id);if(!b)return;
+  if(!confirm('Bu hesabı silmek istediğinizden emin misiniz?'))return;
+  try {
+    await apiRequest('/accounts/' + encodeURIComponent(id), {method:'DELETE'});
+    undoStack=[{type:'deleteBank',bank:JSON.parse(JSON.stringify(b))}];
+    state.banks=state.banks.filter(x=>x.id!==id);
+    state.contacts.forEach(c=>c.bankIds=(c.bankIds||[]).filter(x=>x!==id));
+    renderAll();closeModal('detailModal');showUndoBar('🗑️ Hesap silindi');
+  } catch (error) { showToast('⚠️ ' + error.message); }
+}
+async function toggleFav(id) {
+  const b=state.banks.find(x=>x.id===id);if(!b)return;
+  try {
+    const result=await apiRequest('/accounts/' + encodeURIComponent(id),{method:'PUT',body:{isFavorite:!b.fav}});
+    const updated=accountFromApi(result.account);
+    state.banks=state.banks.map(x=>x.id===id?updated:x);
+    renderAll();openDetail(id);
+  } catch(error) { showToast('⚠️ ' + error.message); }
+}
+async function duplicateBank(id) {
+  const b=state.banks.find(x=>x.id===id);if(!b)return;
+  try {
+    const result=await apiRequest('/accounts',{method:'POST',body:accountPayload({...b,name:b.name+' (Kopya)',fav:false,pinned:false})});
+    state.banks.unshift(accountFromApi(result.account));
+    renderAll();closeModal('detailModal');showToast('📋 Hesap kopyalandı');
+  } catch(error) { showToast('⚠️ ' + error.message); }
+}
+async function bulkDelete() {
+  if(!selectedBanks.size){showToast('⚠️ Önce hesap seçin');return}
+  if(!confirm(selectedBanks.size+' hesabı silmek istediğinizden emin misiniz?'))return;
+  const ids=[...selectedBanks];
+  try {
+    for (const id of ids) await apiRequest('/accounts/' + encodeURIComponent(id),{method:'DELETE'});
+    const deleted=state.banks.filter(b=>ids.includes(b.id));
+    undoStack=[{type:'bulkDelete',banks:JSON.parse(JSON.stringify(deleted))}];
+    state.banks=state.banks.filter(b=>!ids.includes(b.id));
+    selectedBanks.clear();bulkMode=false;
+    document.getElementById('bulkBar').classList.remove('show');
+    renderAll();showUndoBar(deleted.length+' hesap silindi');
+  } catch(error) { await cloudLoadData();showToast('⚠️ Silme işlemi tamamlanamadı: '+error.message); }
+}
+
+// Server-backed contact operations
+async function saveContact() {
+  const name=document.getElementById('cName').value.trim();
+  if(!name){showToast('⚠️ Ad soyad zorunludur');return}
+  const editId=document.getElementById('editContactId').value;
+  const old=state.contacts.find(c=>c.id===editId);
+  const contact={
+    id:editId||null,name,
+    phone:document.getElementById('cPhone').value.trim(),
+    email:document.getElementById('cEmail').value.trim(),
+    note:document.getElementById('cNote').value.trim(),
+    bankIds:[...tempContactBankLinks],color:getSelectedColor('contactColorPick'),
+    fav:old?!!old.fav:false
+  };
+  try {
+    const result=editId
+      ? await apiRequest('/contacts/'+encodeURIComponent(editId),{method:'PUT',body:contactPayload(contact)})
+      : await apiRequest('/contacts',{method:'POST',body:contactPayload(contact)});
+    const saved=contactFromApi(result.contact);
+    if(editId)state.contacts=state.contacts.map(x=>x.id===editId?saved:x);
+    else state.contacts.unshift(saved);
+    renderAll();closeModal('addContactModal');showToast(editId?'✅ Kişi güncellendi':'✅ Kişi eklendi');
+  } catch(error) { showToast('⚠️ '+error.message); }
+}
+async function deleteContact(id) {
+  if(!confirm('Bu kişiyi silmek istediğinizden emin misiniz?'))return;
+  try {
+    await apiRequest('/contacts/'+encodeURIComponent(id),{method:'DELETE'});
+    state.contacts=state.contacts.filter(c=>c.id!==id);
+    renderAll();closeModal('detailModal');showToast('🗑️ Kişi silindi');
+  } catch(error) { showToast('⚠️ '+error.message); }
+}
+async function toggleFavContact(id) {
+  const c=state.contacts.find(x=>x.id===id);if(!c)return;
+  try {
+    const result=await apiRequest('/contacts/'+encodeURIComponent(id),{method:'PUT',body:{isFavorite:!c.fav}});
+    const updated=contactFromApi(result.contact);
+    state.contacts=state.contacts.map(x=>x.id===id?updated:x);
+    renderAll();openContactDetail(id);
+  } catch(error) { showToast('⚠️ '+error.message); }
+}
+function addToHistory(type,bank,via) {
+  if(!bank)return;
+  const entry={id:uid(),type,bankId:bank.id,bankName:bank.name,iban:bank.iban,via:via||null,ts:Date.now()};
+  state.history.unshift(entry);
+  if(state.history.length>200)state.history=state.history.slice(0,200);
+  if(type==='copy')state.stats.copies++;
+  if(type==='share')state.stats.shares++;
+  apiRequest('/history',{method:'POST',body:{action:type,accountId:bank.id,channel:via||null}})
+    .then(()=>save()).catch(error=>showToast('⚠️ Geçmiş kaydedilemedi: '+error.message));
+  renderHistory();
+}
+async function clearHistory() {
+  if(!confirm('Tüm işlem geçmişini silmek istediğinizden emin misiniz?'))return;
+  try {
+    await apiRequest('/history',{method:'DELETE'});
+    state.history=[];renderAll();showToast('🗑️ Geçmiş temizlendi');
+  } catch(error) { showToast('⚠️ '+error.message); }
+}
+async function undoAction() {
+  clearTimeout(undoTimer);
+  document.getElementById('undoBar').classList.remove('show');
+  if(!undoStack.length)return;
+  const last=undoStack.pop();
+  try {
+    const banks=last.type==='deleteBank'?[last.bank]:last.type==='bulkDelete'?last.banks:[];
+    for(const b of banks) {
+      const result=await apiRequest('/accounts',{method:'POST',body:accountPayload(b)});
+      state.banks.unshift(accountFromApi(result.account));
+    }
+    if(banks.length){renderAll();showToast('↩️ '+banks.length+' hesap geri alındı');}
+  } catch(error) { showToast('⚠️ Geri alma başarısız: '+error.message); }
+}
+function importJSON(input) {
+  const file=input.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=async e=>{
+    try {
+      const data=JSON.parse(e.target.result);
+      if(!Array.isArray(data.banks)){showToast('⚠️ Geçersiz dosya formatı');return}
+      const idMap=new Map();let imported=0;
+      for(const old of data.banks) {
+        const result=await apiRequest('/accounts',{method:'POST',body:accountPayload({
+          ...old,accountNumber:old.accNum,description:old.desc,
+          fav:old.fav,pinned:old.pinned
+        })});
+        idMap.set(old.id,result.account.id);imported++;
+      }
+      for(const old of (data.contacts||[])) {
+        const mapped={...old,bankIds:(old.bankIds||[]).map(id=>idMap.get(id)).filter(Boolean)};
+        await apiRequest('/contacts',{method:'POST',body:contactPayload(mapped)});
+      }
+      await cloudLoadData();
+      showToast('✅ '+imported+' hesap ve '+(data.contacts||[]).length+' kişi sunucuya aktarıldı');
+    } catch(error) { showToast('⚠️ Aktarım tamamlanamadı: '+error.message); }
+    input.value='';
+  };
+  reader.readAsText(file);
+}
+function clearData() {
+  showToast('⚠️ Ortak veriler güvenlik için bu ekrandan topluca silinemez.');
+}
+
 // ══ START ══
 init();
 </script>
