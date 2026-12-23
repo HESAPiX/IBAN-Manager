@@ -94,3 +94,25 @@ CREATE TABLE IF NOT EXISTS app_settings (
 );
 
 COMMIT;
+
+-- Personal workspace ownership: each signed-in user can access only their own records.
+ALTER TABLE users DROP COLUMN IF EXISTS role;
+
+ALTER TABLE bank_accounts
+  ADD COLUMN IF NOT EXISTS owner_user_id UUID REFERENCES users(id) ON DELETE CASCADE;
+UPDATE bank_accounts
+  SET owner_user_id = created_by
+  WHERE owner_user_id IS NULL AND created_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS bank_accounts_owner_created_idx
+  ON bank_accounts (owner_user_id, created_at DESC);
+
+ALTER TABLE contacts
+  ADD COLUMN IF NOT EXISTS owner_user_id UUID REFERENCES users(id) ON DELETE CASCADE;
+UPDATE contacts
+  SET owner_user_id = created_by
+  WHERE owner_user_id IS NULL AND created_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS contacts_owner_created_idx
+  ON contacts (owner_user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS activity_history_user_created_idx
+  ON activity_history (user_id, created_at DESC);
