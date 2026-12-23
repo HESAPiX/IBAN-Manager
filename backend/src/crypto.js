@@ -31,7 +31,7 @@ export function decrypt(payload) {
 }
 
 export function normalizeIban(value) {
-  return String(value || "").replace(/\\s+/g, "").toUpperCase();
+  return String(value || "").replace(/\s+/g, "").toUpperCase();
 }
 
 export function maskIban(value) {

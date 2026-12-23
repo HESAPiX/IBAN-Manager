@@ -129,7 +129,9 @@ app.post("/api/setup/initialize", loginLimiter, async (req, res, next) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const { rows: existing } = await client.query("SELECT id FROM users LIMIT 1 FOR UPDATE");
+      // Serialize first-run setup attempts, including when the users table is empty.
+      await client.query("SELECT pg_advisory_xact_lock(731904221)");
+      const { rows: existing } = await client.query("SELECT id FROM users LIMIT 1");
       if (existing.length) {
         await client.query("ROLLBACK");
         return res.status(409).json({ error: "İlk yönetici zaten oluşturulmuş." });
@@ -201,6 +203,23 @@ app.post("/api/users", requireAuth, requireAdmin, async (req, res, next) => {
     );
     await audit(req, "create", "user", rows[0].id);
     res.status(201).json({ user: rows[0] });
+  } catch (error) { next(error); }
+});
+
+app.patch("/api/users/:id", requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const body = z.object({ isActive: z.boolean().optional(), role: z.enum(["admin", "member"]).optional() })
+      .refine(value => Object.keys(value).length > 0).parse(req.body);
+    if (req.params.id === req.user.id && body.isActive === false) {
+      return res.status(400).json({ error: "Kendi yönetici hesabınızı buradan devre dışı bırakamazsınız." });
+    }
+    const { rows } = await pool.query(
+      "UPDATE users SET is_active=COALESCE($2,is_active), role=COALESCE($3,role), updated_at=NOW() WHERE id=$1 RETURNING id,email,display_name,role,is_active,created_at",
+      [req.params.id, body.isActive ?? null, body.role ?? null],
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Kullanıcı bulunamadı." });
+    await audit(req, "update", "user", req.params.id);
+    res.json({ user: rows[0] });
   } catch (error) { next(error); }
 });
 
