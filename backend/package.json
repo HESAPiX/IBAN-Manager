@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "migrate": "node src/migrate.js"
+    "migrate": "node src/migrate.js",
+    "check": "node --check src/server.js && node scripts/check-frontend.mjs"
   },
   "engines": {
     "node": ">=20"
