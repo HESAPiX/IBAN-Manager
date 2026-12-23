@@ -136,9 +136,9 @@ async function sendVerificationEmail(email, firstName, code) {
   await transporter.sendMail({
     from: process.env.SMTP_FROM || process.env.SMTP_USER,
     to: email,
-    subject: "IBAN Manager e-posta doğrulama kodu",
-    text: `Merhaba ${firstName}, IBAN Manager hesabınızı doğrulamak için kodunuz: ${code}. Bu kod 10 dakika geçerlidir. Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.`,
-    html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#202124"><h2>IBAN Manager</h2><p>Merhaba ${firstName.replace(/[<>]/g, "")}, e-posta adresinizi doğrulamak için aşağıdaki kodu kullanın:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f3f5f8;border-radius:12px;text-align:center">${code}</div><p>Bu kod 10 dakika geçerlidir.</p><small>Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.</small></div>`,
+    subject: "IBAN Manager iX e-posta doğrulama kodu",
+    text: `Merhaba ${firstName}, IBAN Manager iX hesabınızı doğrulamak için kodunuz: ${code}. Bu kod 10 dakika geçerlidir. Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#202124"><h2>IBAN Manager iX</h2><p>Merhaba ${firstName.replace(/[<>]/g, "")}, e-posta adresinizi doğrulamak için aşağıdaki kodu kullanın:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f3f5f8;border-radius:12px;text-align:center">${code}</div><p>Bu kod 10 dakika geçerlidir.</p><small>Bu işlemi siz başlatmadıysanız bu e-postayı dikkate almayın.</small></div>`,
   });
 }
 
@@ -440,7 +440,7 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ error: "Sunucu hatası. Ayrıntılar güvenlik için gizlendi." });
 });
 
-const server = app.listen(PORT, HOST, () => console.log(`IBAN Manager API ${HOST}:${PORT} üzerinde çalışıyor.`));
+const server = app.listen(PORT, HOST, () => console.log(`IBAN Manager iX API ${HOST}:${PORT} üzerinde çalışıyor.`));
 async function shutdown() {
   server.close(async () => { await pool.end(); process.exit(0); });
 }
