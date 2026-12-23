@@ -2110,6 +2110,7 @@ function showToast(msg){
 let cloudUser = null;
 let cloudReady = false;
 let cloudSaving = false;
+let cloudSyncTimer = null;
 
 async function apiRequest(path, options = {}) {
   const response = await fetch('/api' + path, {

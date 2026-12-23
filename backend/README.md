@@ -22,7 +22,7 @@ Bu servis, PostgreSQL'i uygulama sahibinin kendi bilgisayarında çalıştırmak
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
 - `GET/POST/PUT/DELETE /api/accounts`
 - `GET/POST/PUT/DELETE /api/contacts`
-- `GET/POST /api/history`
+- `GET/POST/DELETE /api/history` (DELETE yalnızca yönetici)
 - `GET/POST /api/users` — yönetici
 
 İlk yönetici oluşturulduktan sonra `INITIAL_SETUP_KEY` değerini değiştirin veya kaldırın.
