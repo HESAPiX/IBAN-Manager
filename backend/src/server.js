@@ -146,12 +146,15 @@ app.post("/api/auth/register", loginLimiter, async (req, res, next) => {
   try {
     const body = registerSchema.parse(req.body);
     const email = body.email.trim().toLowerCase();
+    const ownerEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
+    if (!ownerEmail || email !== ownerEmail) {
+      return res.status(403).json({ error: "Şimdilik yalnızca ilk yönetici e-posta adresiyle kayıt oluşturulabilir." });
+    }
     const { rows: existing } = await pool.query("SELECT id FROM users WHERE email=$1", [email]);
     if (existing.length) return res.status(409).json({ error: "Bu e-posta adresi zaten kayıtlı." });
     const passwordHash = await argon2.hash(body.password, { type: argon2.argon2id });
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
     const codeHash = crypto.createHmac("sha256", process.env.SESSION_SECRET).update(code).digest("hex");
-    await sendVerificationEmail(email, body.firstName, code);
     await pool.query(
       `INSERT INTO email_verifications(email,first_name,last_name,password_hash,code_hash,expires_at,attempts,created_at)
        VALUES($1,$2,$3,$4,$5,NOW()+INTERVAL '10 minutes',0,NOW())
@@ -160,6 +163,7 @@ app.post("/api/auth/register", loginLimiter, async (req, res, next) => {
        expires_at=EXCLUDED.expires_at,attempts=0,created_at=NOW()`,
       [email, body.firstName, body.lastName, passwordHash, codeHash],
     );
+    await sendVerificationEmail(email, body.firstName, code);
     res.status(202).json({ message: "Doğrulama kodu e-posta adresinize gönderildi.", email });
   } catch (error) {
     if (error.message === "SMTP_NOT_CONFIGURED") return res.status(503).json({ error: "E-posta gönderimi henüz yapılandırılmadı. Lütfen daha sonra tekrar deneyin." });
@@ -172,6 +176,11 @@ app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
   try {
     const body = verifyEmailSchema.parse(req.body);
     const email = body.email.trim().toLowerCase();
+    const ownerEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
+    if (!ownerEmail || email !== ownerEmail) {
+      client.release();
+      return res.status(403).json({ error: "Şimdilik yalnızca ilk yönetici e-posta adresi doğrulanabilir." });
+    }
     await client.query("BEGIN");
     const { rows } = await client.query("SELECT * FROM email_verifications WHERE email=$1 FOR UPDATE", [email]);
     const pending = rows[0];
