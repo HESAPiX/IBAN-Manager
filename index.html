@@ -2339,7 +2339,7 @@ function showCloudAuth(mode, message) {
       }else{
         const result=await apiRequest('/auth/login',{method:'POST',body:{email:document.getElementById('cloudEmail').value.trim(),password:document.getElementById('cloudPassword').value}});
         cloudUser=result.user;
-        if(result.user.needsPinSetup)showPinSetup();else{gate.remove();await cloudLoadData();}
+        if(result.user.needsPinSetup)showPinSetup();else{state.settings.lock=true;save();gate.remove();await cloudLoadData();}
       }
     }catch(error){err.textContent=error.message||'İşlem tamamlanamadı.';btn.disabled=false;btn.textContent=reg?'Doğrulama kodu gönder':verify?'E-postamı doğrula':'Giriş yap';}
   });
@@ -2381,26 +2381,6 @@ function installCloudAccountControl() {
     } catch (error) { showToast('⚠️ ' + error.message); }
   });
   document.body.appendChild(btn);
-  if (cloudUser?.role === 'admin' && !document.getElementById('cloudAddUserControl')) {
-    const addUser = document.createElement('button');
-    addUser.id = 'cloudAddUserControl';
-    addUser.type = 'button';
-    addUser.textContent = '+ Kullanıcı';
-    addUser.style.cssText = 'position:fixed;right:12px;top:calc(48px + var(--safe-top,0px));z-index:9000;border:0;border-radius:18px;padding:7px 11px;background:#007aff;color:white;font-size:11px;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)';
-    addUser.addEventListener('click', async function() {
-      const displayName = prompt('Yeni kullanıcının adı soyadı:');
-      if (!displayName) return;
-      const email = prompt('Yeni kullanıcının e-posta adresi:');
-      if (!email) return;
-      const password = prompt('Geçici şifre (en az 12 karakter):');
-      if (!password || password.length < 12) { showToast('⚠️ Şifre en az 12 karakter olmalı'); return; }
-      try {
-        await apiRequest('/users', {method:'POST',body:{displayName:displayName.trim(),email:email.trim(),password,role:'member'}});
-        showToast('✅ Kullanıcı oluşturuldu. Giriş bilgilerini güvenli şekilde iletin.');
-      } catch (error) { showToast('⚠️ '+error.message); }
-    });
-    document.body.appendChild(addUser);
-  }
 }
 async function init() {
   await load();
@@ -2408,6 +2388,7 @@ async function init() {
     const me=await apiRequest('/auth/me');
     cloudUser=me.user;
     if(me.user.needsPinSetup){showPinSetup();return;}
+    state.settings.lock=true;save();
     await cloudLoadData();
     installCloudAccountControl();
   } catch (_) {
