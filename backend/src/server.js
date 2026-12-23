@@ -348,7 +348,7 @@ app.use(express.static(WEB_ROOT, {
   etag: true,
   maxAge: 0,
   setHeaders(res, filePath) {
-    if (/\\.(html|js|css|json)$/i.test(filePath)) res.setHeader("Cache-Control", "no-cache");
+    if (/\.(html|js|css|json)$/i.test(filePath)) res.setHeader("Cache-Control", "no-cache");
   },
 }));
 

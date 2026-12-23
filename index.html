@@ -2110,7 +2110,6 @@ function showToast(msg){
 let cloudUser = null;
 let cloudReady = false;
 let cloudSaving = false;
-let cloudSyncTimer = null;
 
 async function apiRequest(path, options = {}) {
   const response = await fetch('/api' + path, {
@@ -2177,32 +2176,6 @@ async function cloudLoadData() {
   applySettings();
   if (state.settings.lock) showLock();
   installCloudAccountControl();
-  if (!cloudSyncTimer) {
-    cloudSyncTimer = window.setInterval(() => {
-      if (cloudReady && !document.hidden) cloudRefreshData();
-    }, 12000);
-  }
-}
-async function cloudRefreshData() {
-  try {
-    const results = await Promise.all([
-      apiRequest('/accounts'), apiRequest('/contacts'), apiRequest('/history?limit=200')
-    ]);
-    state.banks = results[0].accounts.map(accountFromApi);
-    state.contacts = results[1].contacts.map(contactFromApi);
-    state.history = results[2].history.map(historyFromApi);
-    state.stats.copies = state.history.filter(x => x.type === 'copy').length;
-    state.stats.shares = state.history.filter(x => x.type === 'share').length;
-    renderAll();
-  } catch (error) {
-    if (/oturum|session/i.test(error.message)) {
-      cloudReady = false;
-      if (cloudSyncTimer) { clearInterval(cloudSyncTimer); cloudSyncTimer = null; }
-      document.getElementById('cloudAccountControl')?.remove();
-      document.getElementById('cloudAddUserControl')?.remove();
-      showCloudAuth('login', error.message);
-    }
-  }
 }
 function cloudLoadLocalPreferences() {
   try {
@@ -2229,7 +2202,6 @@ function load() {
   return Promise.resolve(true);
 }
 function showCloudAuth(mode, message) {
-  document.getElementById('cloudAddUserControl')?.remove();
   let gate = document.getElementById('cloudAuthGate');
   if (!gate) {
     gate = document.createElement('div');
@@ -2306,31 +2278,10 @@ function installCloudAccountControl() {
       cloudUser = null;
       cloudReady = false;
       document.getElementById('cloudAccountControl')?.remove();
-      document.getElementById('cloudAddUserControl')?.remove();
       showCloudAuth('login');
     } catch (error) { showToast('⚠️ ' + error.message); }
   });
   document.body.appendChild(btn);
-  if (cloudUser?.role === 'admin' && !document.getElementById('cloudAddUserControl')) {
-    const addUser = document.createElement('button');
-    addUser.id = 'cloudAddUserControl';
-    addUser.type = 'button';
-    addUser.textContent = '+ Kullanıcı';
-    addUser.style.cssText = 'position:fixed;right:12px;top:calc(48px + var(--safe-top,0px));z-index:9000;border:0;border-radius:18px;padding:7px 11px;background:#007aff;color:white;font-size:11px;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.12)';
-    addUser.addEventListener('click', async function() {
-      const displayName = prompt('Yeni kullanıcının adı soyadı:');
-      if (!displayName) return;
-      const email = prompt('Yeni kullanıcının e-posta adresi:');
-      if (!email) return;
-      const password = prompt('Geçici şifre (en az 12 karakter):');
-      if (!password || password.length < 12) { showToast('⚠️ Şifre en az 12 karakter olmalı'); return; }
-      try {
-        await apiRequest('/users', {method:'POST',body:{displayName:displayName.trim(),email:email.trim(),password,role:'member'}});
-        showToast('✅ Kullanıcı oluşturuldu. Giriş bilgilerini güvenli şekilde iletin.');
-      } catch (error) { showToast('⚠️ '+error.message); }
-    });
-    document.body.appendChild(addUser);
-  }
 }
 async function init() {
   await load();
