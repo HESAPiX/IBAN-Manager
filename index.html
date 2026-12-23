@@ -2339,7 +2339,7 @@ function showCloudAuth(mode, message) {
       }else{
         const result=await apiRequest('/auth/login',{method:'POST',body:{email:document.getElementById('cloudEmail').value.trim(),password:document.getElementById('cloudPassword').value}});
         cloudUser=result.user;
-        if(result.user.needsPinSetup)showPinSetup();else{state.settings.lock=true;save();gate.remove();await cloudLoadData();}
+        if(result.user.needsPinSetup)showPinSetup();else{state.settings.lock=false;save();gate.remove();await cloudLoadData();}
       }
     }catch(error){err.textContent=error.message||'İşlem tamamlanamadı.';btn.disabled=false;btn.textContent=reg?'Doğrulama kodu gönder':verify?'E-postamı doğrula':'Giriş yap';}
   });
@@ -2348,14 +2348,14 @@ function showPinSetup(){
   let gate=document.getElementById('cloudAuthGate');
   if(!gate){gate=document.createElement('div');gate.id='cloudAuthGate';document.body.appendChild(gate);}
   gate.style.cssText='position:fixed;inset:0;z-index:99999;background:var(--bg,#f2f2f7);display:flex;align-items:center;justify-content:center;padding:22px;font-family:inherit;';
-  gate.innerHTML='<div style="width:100%;max-width:420px;background:var(--card-bg,#fff);border:1px solid var(--separator,#ddd);border-radius:24px;padding:26px;box-shadow:0 18px 60px rgba(0,0,0,.14)"><div style="font-size:34px;margin-bottom:8px">🔐</div><div style="font-size:24px;font-weight:800;margin-bottom:6px">6 haneli PIN oluştur</div><div style="font-size:14px;color:var(--text3);margin-bottom:22px">Uygulama kilidini açmak için kullanacağınız PIN kodunu belirleyin. Oturumu tamamen kapattığınızda ana şifrenizle giriş yaparsınız.</div><form id="pinSetupForm" style="display:grid;gap:12px"><input id="pinSetup1" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6 haneli PIN" style="'+cloudInputStyle()+'"><input id="pinSetup2" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="PIN tekrar" style="'+cloudInputStyle()+'"><div id="pinSetupError" style="min-height:18px;color:#d93025;font-size:13px"></div><button id="pinSetupSubmit" type="submit" style="border:0;border-radius:13px;background:#007aff;color:white;padding:14px;font-size:15px;font-weight:700;cursor:pointer">PIN kodunu kaydet</button></form></div>';
+  gate.innerHTML='<div style="width:100%;max-width:420px;background:var(--card-bg,#fff);border:1px solid var(--separator,#ddd);border-radius:24px;padding:26px;box-shadow:0 18px 60px rgba(0,0,0,.14)"><div style="font-size:34px;margin-bottom:8px">🔐</div><div style="font-size:24px;font-weight:800;margin-bottom:6px">6 haneli PIN oluştur</div><div style="font-size:14px;color:var(--text3);margin-bottom:22px">Uygulama Kilidi ayarını açtığınızda kullanacağınız PIN kodunu belirleyin. Oturumu tamamen kapatıp yeniden giriş yaparken e-posta ve ana şifreniz istenir.</div><form id="pinSetupForm" style="display:grid;gap:12px"><input id="pinSetup1" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6 haneli PIN" style="'+cloudInputStyle()+'"><input id="pinSetup2" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="PIN tekrar" style="'+cloudInputStyle()+'"><div id="pinSetupError" style="min-height:18px;color:#d93025;font-size:13px"></div><button id="pinSetupSubmit" type="submit" style="border:0;border-radius:13px;background:#007aff;color:white;padding:14px;font-size:15px;font-weight:700;cursor:pointer">PIN kodunu kaydet</button></form></div>';
   document.getElementById('pinSetupForm').addEventListener('submit',async e=>{
     e.preventDefault();const a=document.getElementById('pinSetup1').value,b=document.getElementById('pinSetup2').value;
     const err=document.getElementById('pinSetupError'),btn=document.getElementById('pinSetupSubmit');
     if(!/^\d{6}$/.test(a)){err.textContent='PIN tam 6 rakamdan oluşmalı.';return}
     if(a!==b){err.textContent='PIN kodları eşleşmiyor.';return}
     btn.disabled=true;btn.textContent='Kaydediliyor…';
-    try{await apiRequest('/auth/pin',{method:'POST',body:{pin:a}});state.settings.lock=true;save();gate.remove();await cloudLoadData();showToast('✅ Hesabınız hazır. Hoş geldiniz!');}
+    try{await apiRequest('/auth/pin',{method:'POST',body:{pin:a}});state.settings.lock=false;save();gate.remove();await cloudLoadData();showToast('✅ Hesabınız hazır. Hoş geldiniz!');}
     catch(error){err.textContent=error.message;btn.disabled=false;btn.textContent='PIN kodunu kaydet';}
   });
 }
@@ -2375,6 +2375,7 @@ function installCloudAccountControl() {
       await apiRequest('/auth/logout', {method:'POST'});
       cloudUser = null;
       cloudReady = false;
+      state.settings.lock = false; save();
       document.getElementById('cloudAccountControl')?.remove();
       document.getElementById('cloudAddUserControl')?.remove();
       showCloudAuth('login');
@@ -2388,7 +2389,6 @@ async function init() {
     const me=await apiRequest('/auth/me');
     cloudUser=me.user;
     if(me.user.needsPinSetup){showPinSetup();return;}
-    state.settings.lock=true;save();
     await cloudLoadData();
     installCloudAccountControl();
   } catch (_) {
