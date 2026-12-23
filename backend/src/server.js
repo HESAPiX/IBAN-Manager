@@ -119,9 +119,12 @@ app.get("/api/setup/status", async (_req, res, next) => {
 app.post("/api/setup/initialize", loginLimiter, async (req, res, next) => {
   try {
     const body = setupSchema.parse(req.body);
-    if (!process.env.INITIAL_SETUP_KEY || !crypto.timingSafeEqual(
-      Buffer.from(body.setupKey), Buffer.from(process.env.INITIAL_SETUP_KEY),
-    )) return res.status(403).json({ error: "Kurulum anahtarı geçersiz." });
+    const providedKey = Buffer.from(body.setupKey);
+    const expectedKey = Buffer.from(process.env.INITIAL_SETUP_KEY || "");
+    if (!expectedKey.length || providedKey.length !== expectedKey.length ||
+        !crypto.timingSafeEqual(providedKey, expectedKey)) {
+      return res.status(403).json({ error: "Kurulum anahtarı geçersiz." });
+    }
 
     const client = await pool.connect();
     try {
