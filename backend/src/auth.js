@@ -5,7 +5,7 @@ export async function requireAuth(req, res, next) {
   if (!req.session?.userId) return res.status(401).json({ error: "Oturum açmanız gerekiyor." });
   try {
     const { rows } = await pool.query(
-      "SELECT id, email, display_name, role FROM users WHERE id = $1 AND is_active = TRUE",
+      "SELECT id, email, display_name, role, pin_hash FROM users WHERE id = $1 AND is_active = TRUE",
       [req.session.userId],
     );
     if (!rows[0]) {
