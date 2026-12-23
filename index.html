@@ -2277,25 +2277,31 @@ async function cloudRefreshData() {
     }
   }
 }
+function cloudPrefsKey() {
+  return SK + ':' + (cloudUser?.id || 'guest');
+}
 function cloudLoadLocalPreferences() {
+  state.settings = {
+    lock:false, faceid:false, privacy:false, autoBackup:true,
+    includeOwner:true, defaultShare:'ask', fontSize:'normal'
+  };
+  state.stats = { copies:0, shares:0, activity:[2,5,3,8,4,6,7,3,5,9,4,6] };
   try {
-    const raw = localStorage.getItem(SK);
+    const raw = localStorage.getItem(cloudPrefsKey());
     if (!raw) return;
     const old = JSON.parse(raw);
     if (old.settings) state.settings = {...state.settings, ...old.settings};
     if (old.stats) state.stats = {...state.stats, ...old.stats};
-    if (old.pinCode) state.pinCode = old.pinCode;
   } catch (_) {}
 }
 function save() {
   try {
-    localStorage.setItem(SK, JSON.stringify({
+    localStorage.setItem(cloudPrefsKey(), JSON.stringify({
       settings:state.settings, stats:state.stats
     }));
   } catch (_) {}
 }
 function load() {
-  cloudLoadLocalPreferences();
   state.banks = [];
   state.contacts = [];
   state.history = [];
@@ -2335,10 +2341,11 @@ function showCloudAuth(mode, message) {
         pendingVerifyEmail=data.email;showCloudAuth('verify','Kod gönderildi: '+data.email);
       }else if(verify){
         const result=await apiRequest('/auth/verify-email',{method:'POST',body:{email:pendingVerifyEmail,code:document.getElementById('cloudCode').value.trim()}});
-        cloudUser=result.user;showPinSetup();
+        cloudUser=result.user;cloudLoadLocalPreferences();showPinSetup();
       }else{
         const result=await apiRequest('/auth/login',{method:'POST',body:{email:document.getElementById('cloudEmail').value.trim(),password:document.getElementById('cloudPassword').value}});
         cloudUser=result.user;
+        cloudLoadLocalPreferences();
         if(result.user.needsPinSetup)showPinSetup();else{state.settings.lock=false;save();gate.remove();await cloudLoadData();}
       }
     }catch(error){err.textContent=error.message||'İşlem tamamlanamadı.';btn.disabled=false;btn.textContent=reg?'Doğrulama kodu gönder':verify?'E-postamı doğrula':'Giriş yap';}
@@ -2375,7 +2382,8 @@ function installCloudAccountControl() {
       await apiRequest('/auth/logout', {method:'POST'});
       cloudUser = null;
       cloudReady = false;
-      state.settings.lock = false; save();
+      cloudLoadLocalPreferences();
+      save();
       document.getElementById('cloudAccountControl')?.remove();
       document.getElementById('cloudAddUserControl')?.remove();
       showCloudAuth('login');
@@ -2388,6 +2396,7 @@ async function init() {
   try {
     const me=await apiRequest('/auth/me');
     cloudUser=me.user;
+    cloudLoadLocalPreferences();
     if(me.user.needsPinSetup){showPinSetup();return;}
     await cloudLoadData();
     installCloudAccountControl();
