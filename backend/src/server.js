@@ -58,9 +58,9 @@ const registerSchema = z.object({
   email: z.string().email().max(254),
   password: z.string().min(12).max(128),
 });
-const verifyEmailSchema = z.object({ email: z.string().email().max(254), code: z.string().regex(/^\\d{6}$/) });
+const verifyEmailSchema = z.object({ email: z.string().email().max(254), code: z.string().regex(/^[0-9]{6}$/) });
 const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1).max(128) });
-const pinSchema = z.object({ pin: z.string().regex(/^\\d{6}$/) });
+const pinSchema = z.object({ pin: z.string().regex(/^[0-9]{6}$/) });
 const accountSchema = z.object({
   name: z.string().trim().min(1).max(120),
   owner: z.string().max(120).optional().default(""),
