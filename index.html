@@ -2352,7 +2352,7 @@ function showPinSetup(){
   document.getElementById('pinSetupForm').addEventListener('submit',async e=>{
     e.preventDefault();const a=document.getElementById('pinSetup1').value,b=document.getElementById('pinSetup2').value;
     const err=document.getElementById('pinSetupError'),btn=document.getElementById('pinSetupSubmit');
-    if(!/^\\d{6}$/.test(a)){err.textContent='PIN tam 6 rakamdan oluşmalı.';return}
+    if(!/^\d{6}$/.test(a)){err.textContent='PIN tam 6 rakamdan oluşmalı.';return}
     if(a!==b){err.textContent='PIN kodları eşleşmiyor.';return}
     btn.disabled=true;btn.textContent='Kaydediliyor…';
     try{await apiRequest('/auth/pin',{method:'POST',body:{pin:a}});state.settings.lock=true;save();gate.remove();await cloudLoadData();showToast('✅ Hesabınız hazır. Hoş geldiniz!');}
