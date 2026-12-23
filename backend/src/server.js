@@ -178,7 +178,6 @@ app.post("/api/auth/verify-email", loginLimiter, async (req, res, next) => {
     const email = body.email.trim().toLowerCase();
     const ownerEmail = (process.env.OWNER_EMAIL || "").trim().toLowerCase();
     if (!ownerEmail || email !== ownerEmail) {
-      client.release();
       return res.status(403).json({ error: "Şimdilik yalnızca ilk yönetici e-posta adresi doğrulanabilir." });
     }
     await client.query("BEGIN");
